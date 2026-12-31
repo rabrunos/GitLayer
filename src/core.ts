@@ -17,9 +17,14 @@ export interface GitOptions {
   layer?: ActiveLayer | undefined;
   input?: string | undefined;
   allowFailure?: boolean | undefined;
+  /** The answer is read by the program, so it cannot be translated. */
+  untranslated?: boolean | undefined;
 }
-/** `saved` is the `git stash` entry with a copy of the user's edits, when an update could not put all of them back. */
-export interface OnResult { layer: ActiveLayer; saved: string | undefined }
+/**
+ * Entries of `git stash` with the user's edits. `saved`: a copy from before a conflict; the files have them too.
+ * `waiting`: they could not be put back and are only there; another `on` tries again.
+ */
+export interface OnResult { layer: ActiveLayer; saved: string | undefined; waiting: string | undefined }
 export interface AddResult { updated: number; added: number }
 export interface FileChange { status: string; path: RepositoryPath }
 /** `deleted`: the update deleted the file, which stays on disk only because of the user's edits. */
@@ -96,8 +101,6 @@ const hookCommand = [
 const place = (file: string): string => fold(slash(path.resolve(file)));
 const exists = (file: string): boolean => fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined;
 const preview = (files: readonly string[]): string => files.slice(0, 5).join(', ') + (files.length > 5 ? ` and ${files.length - 5} more` : '');
-/** Name of the stash entry while an update is working; afterwards nothing keeps this name. */
-const asideName = (name: LayerName): string => `your edits to layer/${name}, waiting for the update`;
 const unresolved = (layer: ActiveLayer): string => `Layer ${layer.name} has files in conflict: ${preview(layer.conflicts.map(item => item.path))}. Run git layer status to see how to finish.`;
 
 function environment(layer: ActiveLayer | undefined, root: string | undefined): NodeJS.ProcessEnv {
@@ -144,6 +147,7 @@ process.on('exit', () => {
   }
 });
 
+interface StashEntry { commit: GitObjectId; subject: string }
 interface Paths { conflicts(file: RepositoryPath): boolean }
 
 /** Taken paths, including file × folder conflicts and names that differ only in case on Windows. */
@@ -186,6 +190,10 @@ export class GitLayer {
   declare private main: PathSet;
   declare private events: HeadEvent[];
   declare private readonly readOnly: boolean;
+  /** The stash has something, so it may have edits that an update put aside. */
+  private stashed = false;
+  /** This command tried to put edits back. */
+  private putting = false;
   /** What reconciling did, for the report after a switch. */
   private readonly reports: SwitchReport[] = [];
   /** Contexts whose worktree folder the user deleted. */
@@ -204,9 +212,10 @@ export class GitLayer {
     return core;
   }
 
-  private async git(args: readonly string[], { cwd, layer, input, allowFailure = false }: GitOptions = {}): Promise<GitResult> {
+  private async git(args: readonly string[], { cwd, layer, input, allowFailure = false, untranslated = false }: GitOptions = {}): Promise<GitResult> {
     const env = environment(layer, this.root);
     if (this.readOnly) env.GIT_OPTIONAL_LOCKS = '0';
+    if (untranslated) env.LC_ALL = 'C';
     const result = await runGit(args, cwd ?? this.root ?? this.cwd, env, input);
     if (result.code !== 0 && !allowFailure) throw new Error(result.err || `git ${args[0]} exited with code ${result.code}`);
     return result;
@@ -226,7 +235,7 @@ export class GitLayer {
     const at = { cwd: this.cwd };
     const [dirs, refs, trees, log] = await Promise.all([
       this.git(['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir', '--git-common-dir', '--show-prefix'], at),
-      this.git(['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads/layer/', 'refs/remotes/*/layer/**'], at),
+      this.git(['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads/layer/', 'refs/remotes/*/layer/**', 'refs/stash'], at),
       this.worktrees(at.cwd),
       this.git(['log', '-g', '-n', '200', '--date=unix', '--format=%H%x09%gd%x09%gs', 'HEAD', '--'], { ...at, allowFailure: true }),
     ]);
@@ -243,6 +252,7 @@ export class GitLayer {
     for (const line of refs.out.split('\n').filter(Boolean)) {
       const oid = line.slice(0, line.indexOf(' '));
       const ref = line.slice(oid.length + 1);
+      if (ref === 'refs/stash') this.stashed = true;
       const local = /^refs\/heads\/layer\/(.+)$/.exec(ref);
       const remote = /^refs\/remotes\/([^/]+)\/layer\/(.+)$/.exec(ref);
       if (local?.[1]) this.tips.set(local[1], oid);
@@ -553,17 +563,19 @@ export class GitLayer {
     const name = this.name(given);
     if (this.branch === `layer/${name}`) throw new Error(`layer/${name} is the current branch; switch to another one before activating it as a layer.`);
     const current = this.active(name);
+    // An update that died may have left the edits in the stash and no other sign.
+    const waiting = this.stashed && await this.aside(name) !== undefined;
     if (current) {
       const interrupted = this.busy(current);
       if (interrupted) {
         if (this.updating(current)) this.begin(current, 'update');
         else await this.materialize(current);
       }
-      let saved = this.outdated(current) ? await this.update(current) : undefined;
-      if (interrupted) saved = await this.putBack(this.active(name) ?? current) ?? saved;
-      else await this.retryHidden(this.active(name) ?? current);
+      let copy = this.outdated(current) ? await this.update(current) : undefined;
+      if (!interrupted) await this.retryHidden(this.active(name) ?? current);
+      if (interrupted || waiting) copy = await this.putBack(this.active(name) ?? current) ?? copy;
       await this.watchSwitches();
-      return { layer: this.active(name) ?? current, saved };
+      return this.finished(this.active(name) ?? current, copy);
     }
     if (!this.tips.has(name)) {
       const remotes = this.remotes.get(name) ?? [];
@@ -572,7 +584,16 @@ export class GitLayer {
       await this.git(['branch', '--track', `layer/${name}`, `${remotes[0]}/layer/${name}`]);
       this.tips.set(name, (await this.git(['rev-parse', `refs/heads/layer/${name}`])).out.trim());
     }
-    return { layer: await this.activate(name), saved: undefined };
+    const layer = await this.activate(name);
+    return this.finished(layer, waiting ? await this.putBack(layer) : undefined);
+  }
+
+  /** Looks for the entries only at the end: their positions change when something else enters the stash. */
+  private async finished(layer: ActiveLayer, copy: GitObjectId | undefined): Promise<OnResult> {
+    if (!this.putting) return { layer, saved: undefined, waiting: undefined };
+    const entries = await this.stash();
+    const at = (index: number): string | undefined => index === -1 ? undefined : `stash@{${index}}`;
+    return { layer, saved: at(entries.findIndex(entry => entry.commit === copy)), waiting: at(entries.findIndex(entry => this.isAside(entry, layer.name))) };
   }
 
   private async activate(name: LayerName): Promise<ActiveLayer> {
@@ -696,7 +717,7 @@ export class GitLayer {
       if (stashed) throw new Error(moved.err);
       return this.updateUnderEdits(layer);
     }
-    await this.remove(layer);
+    await this.remove(layer, 'on');
     await this.activate(layer.name);
     return undefined;
   }
@@ -707,49 +728,92 @@ export class GitLayer {
    */
   private async updateUnderEdits(layer: ActiveLayer): Promise<string | undefined> {
     this.begin(layer, 'update');
-    const push = await this.git(['stash', 'push', '-q', '-m', asideName(layer.name)], { layer, allowFailure: true });
+    const push = await this.git(['stash', 'push', '-q', '-m', this.asideName(layer.name)], { layer, allowFailure: true });
     if (push.code !== 0) {
       // Git may have failed after putting the edits aside; then the marker stays, and another `on` gives them back.
-      if (!await this.aside(layer)) fs.rmSync(this.file(layer, 'layer-busy'), { force: true });
+      if (!await this.aside(layer.name)) fs.rmSync(this.file(layer, 'layer-busy'), { force: true });
       throw new Error(push.err || `The update of ${layer.name} was interrupted; run git layer on ${layer.name} again.`);
     }
+    const edits = await this.aside(layer.name);
     try { await this.update(layer, true); } catch (error) {
       throw new Error(`${error instanceof Error ? error.message : String(error)}\nYour edits are in git stash; run git layer on ${layer.name} again to put them back.`);
     }
-    return this.putBack(this.requireActive(layer.name, true));
+    return this.putBack(this.requireActive(layer.name, true), edits);
   }
 
-  /** The stash entry with the edits an unfinished update put aside. */
-  private async aside(layer: ActiveLayer): Promise<{ at: string; commit: GitObjectId } | undefined> {
-    // The position is counted here because %gd depends on the user's date format.
-    const list = split((await this.git(['stash', 'list', '-z', '--format=%H %gs'])).out);
-    const index = list.findIndex(line => line.endsWith(`: ${asideName(layer.name)}`));
-    return index === -1 ? undefined : { at: `stash@{${index}}`, commit: list[index]?.split(' ', 1)[0] ?? '' };
+  /** Entries of the stash, the most recent first. The position is not asked for: %gd depends on the user's date format. */
+  private async stash(): Promise<StashEntry[]> {
+    return split((await this.git(['stash', 'list', '-z', '--encoding=UTF-8', '--format=%H %gs'])).out).map(line => ({ commit: line.split(' ', 1)[0] ?? '', subject: line.slice(line.indexOf(' ') + 1) }));
+  }
+
+  /** Name of the entry while an update is working. Every worktree shares the stash, so a linked one says which it is. */
+  private asideName(name: LayerName): string {
+    const own = slash(path.relative(this.commonDir, this.gitDir));
+    return `your edits to layer/${name}${own ? ` in ${own}` : ''}, waiting for the update`;
+  }
+  private isAside(entry: StashEntry, name: LayerName): boolean { return entry.subject.endsWith(`: ${this.asideName(name)}`); }
+
+  /** The edits an unfinished update put aside. */
+  private async aside(name: LayerName): Promise<GitObjectId | undefined> { return (await this.stash()).find(entry => this.isAside(entry, name))?.commit; }
+
+  /**
+   * Takes one entry out of the stash. Git only drops by position, and another terminal may use git stash in
+   * between: when the entry that left was another one, it goes back.
+   */
+  private async dropStash(commit: GitObjectId): Promise<void> {
+    for (;;) {
+      const at = (await this.stash()).findIndex(entry => entry.commit === commit);
+      if (at === -1) return;
+      const dropped = /\(([0-9a-f]{40,64})\)/.exec((await this.git(['stash', 'drop', `stash@{${at}}`], { untranslated: true })).out)?.[1];
+      if (!dropped || dropped === commit) continue;
+      const subject = (await this.git(['log', '-1', '--format=%s', dropped])).out.trim();
+      const stored = await this.git(['stash', 'store', '-q', '-m', subject, dropped], { allowFailure: true });
+      if (stored.code !== 0) throw new Error(`${stored.err}\nAn entry of your git stash left it by mistake. To bring it back: git stash store -m "from git layer" ${dropped}`);
+    }
   }
 
   /**
-   * Merges back the edits an update put aside. In a conflict the file gets both versions. Edits that did not
-   * come back whole also stay in the stash, under another name, and the result says where.
+   * Merges back the edits an update put aside. In a conflict the file gets both versions, and a copy of the edits
+   * stays in the stash under another name; the answer is its commit. When Git cannot even try, they keep waiting.
    */
-  private async putBack(layer: ActiveLayer): Promise<string | undefined> {
+  private async putBack(layer: ActiveLayer, put?: GitObjectId): Promise<GitObjectId | undefined> {
+    this.putting = true;
     this.begin(layer, 'update');
-    let saved: string | undefined;
-    const entry = await this.aside(layer);
-    if (entry && (await this.git(['stash', 'pop', '-q', entry.at], { layer, allowFailure: true })).code !== 0) {
-      await this.git(['stash', 'drop', '-q', entry.at]);
-      await this.git(['stash', 'store', '-q', '-m', `copy of your edits to layer/${layer.name} from before an update`, entry.commit]);
-      saved = 'stash@{0}';
+    let copy: GitObjectId | undefined;
+    const edits = put ?? await this.aside(layer.name);
+    if (edits && !await this.inTheWay(layer, edits)) {
+      const applied = await this.git(['stash', 'apply', '-q', edits], { layer, allowFailure: true });
+      await this.readFiles(layer);
+      // Stored before the original leaves, with a commit of its own: Git does not store the same one twice.
+      if (applied.code !== 0 && layer.conflicts.length) copy = await this.copyStash(edits, `copy of your edits to layer/${layer.name} from before an update`);
+      if (applied.code === 0 || copy) await this.dropStash(edits);
     }
     await this.readFiles(layer);
     await this.syncExclude();
     fs.rmSync(this.file(layer, 'layer-busy'), { force: true });
-    await this.reserve(layer, entry !== undefined);
-    return saved;
+    await this.reserve(layer, edits !== undefined);
+    return copy;
+  }
+
+  /** Git does not merge over a conflict, and would replace an ignored file that the user wrote where the edits go. */
+  private async inTheWay(layer: ActiveLayer, edits: GitObjectId): Promise<boolean> {
+    if (layer.conflicts.length) return true;
+    const visible = new Set(layer.visible);
+    return split((await this.git(['diff', '--name-only', '--no-renames', '-z', `${edits}^1`, edits])).out).some(file => !visible.has(file) && exists(path.join(this.root, file)));
+  }
+
+  private async copyStash(commit: GitObjectId, message: string): Promise<GitObjectId> {
+    const [tree = '', ...parents] = (await this.git(['log', '-1', '--format=%T %P', commit])).out.trim().split(' ');
+    // Like git stash, it does not require the user's name to be configured.
+    const copy = (await this.git(['-c', 'user.name=git stash', '-c', 'user.email=git@stash', 'commit-tree', tree, ...parents.flatMap(parent => ['-p', parent])], { input: `${message}\n` })).out.trim();
+    await this.git(['stash', 'store', '-q', '-m', message, copy]);
+    return copy;
   }
 
   async off(given: string | undefined): Promise<void> {
     const name = this.name(given);
     const layer = this.active(name);
+    if (this.stashed && !(layer && this.updating(layer)) && await this.aside(name)) throw new Error(`Edits of yours to ${name}, from an update that did not finish, are in git stash. Run git layer on ${name} to put them back, or take them out with git stash drop if you no longer want them.`);
     if (!layer) {
       if (!this.tips.has(name)) throw new Error(`Layer ${name} does not exist.`);
       return;
@@ -771,13 +835,14 @@ export class GitLayer {
     await this.remove(layer);
   }
 
-  private async remove(layer: ActiveLayer): Promise<void> {
+  /** `again` is the command that finishes the job if this one fails. */
+  private async remove(layer: ActiveLayer, again: 'on' | 'off' = 'off'): Promise<void> {
     this.begin(layer);
     fs.mkdirSync(path.join(layer.admin, 'info'), { recursive: true });
     fs.writeFileSync(path.join(layer.admin, 'info', 'sparse-checkout'), '!/*\n');
     // Git checks each file before removing it; hidden ones are not the layer's on disk and stay untouched.
     const result = await this.git(['-c', 'core.sparseCheckout=true', '-c', 'core.sparseCheckoutCone=false', '-c', 'sparse.expectFilesOutsideOfPatterns=true', 'sparse-checkout', 'reapply'], { layer });
-    if (result.err) throw new Error(`${result.err}\nLayer ${layer.name} was not fully deactivated; run git layer off ${layer.name} again.`);
+    if (result.err) throw new Error(`${result.err}\nLayer ${layer.name} was not fully deactivated; run git layer ${again} ${layer.name} again.`);
     await this.forget(layer);
     await this.syncExclude();
   }

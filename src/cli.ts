@@ -47,6 +47,16 @@ function explainConflict(name: string, conflicts: readonly Conflict[]): string {
   ].join('\n');
 }
 
+/** Edits that an update put aside and could not put back. */
+function explainWaiting(name: string, entry: string): string {
+  return [
+    `${name}: some of your edits are not in the files. They are only in ${entry}, because the same files have other changes or a file of yours is in their place.`,
+    `  To put them back: commit those changes to the layer, or move your file to another place, then git layer on ${name}`,
+    `  To see them: git stash show -p "${entry}"`,
+    `  If you no longer want them: git stash drop "${entry}"`,
+  ].join('\n');
+}
+
 /** Files that left the disk without `git layer off`: `git clean -x`, or the user deleted them. */
 function explainMissing(layer: LayerStatus): string {
   // `.` would also undo the other edits.
@@ -146,14 +156,17 @@ async function main(): Promise<void> {
   switch (command) {
     case 'create': console.log(`${name}: ${await core.create(name)}`); break;
     case 'on': {
-      const { layer, saved } = await core.on(name);
+      const { layer, saved, waiting } = await core.on(name);
       const copy = saved ? `\n  A copy of your edits is in ${saved} (git stash show -p "${saved}").` : '';
+      if (waiting) {
+        console.error(explainWaiting(layer.name, waiting));
+        process.exitCode = 1;
+      }
       if (layer.conflicts.length) {
         console.error(`${layer.name}: updated, with ${layer.conflicts.length} in conflict: ${list(layer.conflicts.map(item => item.path))}\n${explainConflict(layer.name, layer.conflicts)}${copy}`);
         process.exitCode = 1;
         break;
       }
-      if (copy) console.log(`Check your edits: some may not have come back after the update.${copy}`);
       console.log(`${layer.name}: active${layer.hidden.length ? `; ${layer.hidden.length} files hidden because their path is taken (git layer status)` : ''}`);
       break;
     }

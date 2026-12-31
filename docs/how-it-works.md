@@ -42,11 +42,11 @@ The hook exists only while a layer is on. It uses the hooks that Git reads from 
 | `off` | `sparse-checkout reapply` with a pattern that includes nothing: Git checks each file before removing it. |
 | `add` | `diff-files` and `ls-files` choose the paths, and one `git add` receives them all. |
 | `commit`, `diff`, `restore`, `log` | The same Git commands, with the terminal handed to them. |
-| Update with pending edits | `stash push`, `checkout` and `stash pop`. |
+| Update with pending edits | `stash push`, `checkout`, `stash apply` and `stash drop`. |
 
 ## Interruption
 
-If the process dies halfway, a mark stays in the context and the layer refuses other commands. Running `on` or `off` again finishes the job. A partly written file is deleted only when its content is the exact beginning of the committed version; anything else is kept. During an update your edits are either on disk or in `git stash`.
+If the process dies halfway, a mark stays in the context and the layer refuses other commands. Running `on` or `off` again finishes the job. A partly written file is deleted only when its content is the exact beginning of the committed version; anything else is kept. During an update your edits are either on disk or in `git stash`, under a name of its own. If it died there, the next `on` gives them back, and `off` refuses until then. Edits that cannot come back, because something else is in their place, stay in the stash and the message says so.
 
 ## Speed
 
