@@ -60,6 +60,8 @@ git layer on ai
 
 **You were editing when the update came.** `git layer on ai` joins both. If they changed the same place, the file gets Git's usual `<<<<<<<` marks and the command shows the steps to finish: edit the file, `git layer add`, `git layer commit`. A copy of your edits stays in Git, and the message says how to see it.
 
+An image, or a text in UTF-16, gets no marks: the folder has the version of the update. To use yours, run `git layer restore ai --theirs <file>` before `git layer add`.
+
 **Git refuses the fetch** with "refusing to fetch into branch". It knows you have pending changes in the layer. Commit them first.
 
 **You and someone else have both committed.** It is an ordinary merge. Do it in another folder, without touching your project:

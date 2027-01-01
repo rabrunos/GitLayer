@@ -41,8 +41,9 @@ It can also happen to files that are not the layer's:
 - A file in a submodule belongs to that repository: use `git layer` inside its folder. When a layer has a submodule, `off` leaves its folder on disk, as `git switch` does.
 - **The project's hooks run only in `git layer commit`**, except `post-index-change`, also in `add`, and `reference-transaction`, whenever a branch is created or moved. An update, `restore` and `off` do not call them, so a `post-checkout` that installs packages does not run. Hooks written in Git's configuration (`hook.<name>.command`) still run.
 - During `git layer commit`, the hooks see only the files of the layer, and the ones that a `!` rule in a `.gitignore` shows: a hook with `git add -A` puts those in the layer. `git clean` and `git stash -u` are refused there, because they would take the project off the disk; `--no-verify` commits without hooks. The second one leaves an entry in your stash each time. A hook that runs `git stash pop` without checking that it stashed something brings back an old entry of yours. Regular Git refuses when the same files have other edits; in a layer it writes over them, and the message says how to see what they had.
-- On Windows, a folder with accents renamed only in capitals, such as `ação` to `AÇÃO`, stops being ignored until the next `git layer add`.
+- On Windows, a folder with accents renamed only in capitals, such as `ação` to `AÇÃO`, stops being ignored. Rename it back, or turn the layer off and on.
 - Windows refuses paths over 260 characters unless `core.longpaths` is `true`.
+- Turn the layers off before you remove GitLayer. Without it, their files stay ignored, and your edits in them are not in `git status`.
 - Do not edit the block between `# >>> gitlayer` and `# <<< gitlayer` in `.git/info/exclude`: rules of yours inside it are removed.
 - GitLayer does not say that a remote has new commits for a layer. Fetch them as the [guide](guide.md#share-a-layer) shows.
 

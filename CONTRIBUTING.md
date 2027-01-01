@@ -4,22 +4,35 @@ Bug reports are very welcome, above all when a file was lost or changed. Say whi
 
 ## Set up
 
-You need [Rust](https://rust-lang.org) 1.89 or newer. The tests also need [Node.js](https://nodejs.org) 22.18 or newer.
+GitLayer is written in Rust: you need [Rust](https://rust-lang.org) 1.89 or newer, and nothing else to build it.
+
+Only the tests of `layer/tests` also need [Node.js](https://nodejs.org) 22.18 or newer. They are in TypeScript and use the finished program from the outside, as a person would. You can send a change without running them: GitHub does.
 
 ```powershell
 git clone https://github.com/rabrunos/GitLayer.git
 cd GitLayer
 cargo build --release
 $env:PATH = "$PWD\target\release;$env:PATH"      # git layer from this folder, in this terminal
+```
 
+Before you send a change, run what GitHub checks first:
+
+```powershell
+cargo fmt
+cargo clippy --all-targets -- -D warnings
+cargo test                            # paths, quotes and other small pieces
+```
+
+And, with Node.js, the tests of everything that GitLayer does:
+
+```powershell
 git layer on tests                    # the tests appear in tests/
 npm ci
 npm test                              # or: npm test -- "part of a test's name"
 npm run check                         # types of the tests
-cargo test                            # paths, quotes and other small pieces
 ```
 
-`npm test` builds the program first, and then uses it as a person would: `git layer` in repositories created for each test.
+`npm test` builds the program first, and then runs `git layer` in repositories created for each test.
 
 ## Where things are
 

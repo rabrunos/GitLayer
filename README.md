@@ -27,13 +27,15 @@ git layer on ai                      # and comes back
 
 You need [Git](https://git-scm.com) 2.36 or newer. With 2.54 or newer, the files of a layer also come back by themselves after a branch switch. GitLayer is one small program, with nothing else to install.
 
-1. Download `git-layer-windows-x64.zip` from the [latest release](https://github.com/rabrunos/GitLayer/releases/latest).
-2. Extract `git-layer.exe` to a folder of its own, such as `%LOCALAPPDATA%\GitLayer`.
-3. Add that folder to your `PATH`: open **Edit environment variables for your account** from the Start menu, choose **Path**, **Edit**, **New**, and paste its full path.
+There is no release ready to download yet, and installing with `winget` is on the [roadmap](docs/roadmap.md). For now, build it with [Rust](https://rust-lang.org) 1.89 or newer:
 
-Open a new terminal and run `git layer help`. Git finds the program by its name and runs it only when you type the command: nothing stays open. To update, replace the file. Installing with `winget` is on the [roadmap](docs/roadmap.md).
+```powershell
+git clone https://github.com/rabrunos/GitLayer.git
+cd GitLayer
+cargo install --path . --locked
+```
 
-With [Rust](https://rust-lang.org), you can also build it yourself: `cargo install --path .` in a clone of this repository.
+Open a new terminal and run `git layer help`. Git finds the program by its name and runs it only when you type the command: nothing stays open. To update, run `git pull` and the last command again. To remove it, first run `git layer off` for each layer that is on, and then `cargo uninstall gitlayer`.
 
 ## Commands
 

@@ -1,6 +1,6 @@
 # How it works
 
-GitLayer is a small program that calls the official Git. It does not implement objects, indexes, history, merges or commits: all of that is Git's. It is written in Rust, with only the standard library: a single file of about 1 MB that Git finds by its name, `git-layer`, and runs when you type `git layer`. Nothing stays open.
+GitLayer is a small program that calls the official Git. It does not implement objects, indexes, history, merges or commits: all of that is Git's. It is written in Rust, with only the standard library: a single file of about 1.5 MB that Git finds by its name, `git-layer`, and runs when you type `git layer`. Nothing stays open.
 
 | File | What |
 | --- | --- |
@@ -28,10 +28,10 @@ There is no state file. What GitLayer needs to remember is in places Git already
 | `hook.gitlayer` in the repository's configuration | Calls GitLayer after a branch switch. |
 | `layer-head`, `layer-busy`, `layer-writing`, `layer-rules`, `layer-index`, `layer-commit`, `layer-base`, `layer-ignore` in the context | Last branch position seen, and marks of an operation in progress. |
 | `refs/gitlayer/<name>/edits` | Your edits from before the last update that ended in a conflict. `git log -g` on it shows the older ones. In a linked worktree, `worktrees/<id>` comes before `edits`. |
-| `refs/gitlayer/<name>/worktrees/<id>/staged` | What was staged in the layer in a linked worktree that was deleted. |
+| `refs/gitlayer/<name>/staged` | What was staged in the layer when its context went away, because you selected its branch. In a linked worktree, also because the worktree was deleted, and `worktrees/<id>` comes before `staged`. |
 | `.git/layers/.lock` | Empty. Held for an instant while `info/exclude` is written, so that two commands do not undo each other. |
 
-`off` removes all of it, except the last two.
+`off` removes all of it, except the `refs/gitlayer` copies and the empty `.lock`. A normal `git push` does not send those copies, but `git push --mirror` does.
 
 ## It never stops being a branch
 
@@ -62,12 +62,12 @@ If the process dies halfway, a mark stays in the context and the layer refuses o
 
 ## Speed
 
-Measured on 31 December 2026 on Windows 11 with an Intel i7-9700KF and Git 2.56, as the time of the whole command. Median of 7, 5 and 3 repetitions. Almost all of it is Git working.
+Measured on 1 January 2027 on Windows 11 with an Intel i7-9700KF and Git 2.56, as the time of the whole command. Median of 9, 9 and 5 repetitions. Almost all of it is Git working.
 
 | Files in the layer | `on` | `off` | `add` | `commit` | `status` |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10 | 0.50 s | 0.46 s | 0.44 s | 0.43 s | 0.29 s |
-| 1,000 | 0.63 s | 0.57 s | 0.93 s | 0.83 s | 0.26 s |
-| 10,000 | 2.16 s | 2.15 s | 6.05 s | 0.93 s | 0.40 s |
+| 10 | 0.38 s | 0.39 s | 0.39 s | 0.50 s | 0.20 s |
+| 1,000 | 0.62 s | 0.59 s | 0.73 s | 0.85 s | 0.25 s |
+| 10,000 | 2.12 s | 2.06 s | 4.77 s | 0.99 s | 0.37 s |
 
-Regular `git status` with a layer of 10,000 files on took 0.08 s, measured two days before.
+Regular `git status` with a layer of 10,000 files on took 0.08 s, measured on 29 December 2026.

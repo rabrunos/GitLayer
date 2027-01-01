@@ -3,7 +3,7 @@ name: Oldest Git
 # The README says which Git is enough. This runs the tests with that one.
 on:
   push:
-    branches: [rust]
+    branches: [main]
   workflow_dispatch:
 
 permissions:

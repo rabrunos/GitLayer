@@ -3,8 +3,8 @@
 The first rule for everything here: **never destroy a file of the user.** The order is the intended one, not a promise.
 
 1. **Map the problems.** Done on Windows: about 285 scenarios and large repositories. What lost a file was fixed, and what Git gives no way to avoid is in the [known limitations](limitations.md).
-2. **An issue for each known problem**, with a priority, so that anyone can see what is known and what comes next.
-3. **Install with `winget install gitlayer`.** The program no longer needs Node.js, and its releases come ready to run. What is left is to publish it in the Windows package manager.
+2. **An issue for each known problem**, with a priority. Done: see the [issues](https://github.com/rabrunos/GitLayer/issues). The ones that can lose a file come first.
+3. **A first release to download**, and then `winget install gitlayer`. GitLayer is now one program written in Rust, which needs nothing else installed.
 4. **Import a layer from another repository** by its address, on GitHub, GitLab or any Git server. Git already does it when both repositories use the same object format (SHA-1 or SHA-256):
 
    ```powershell
