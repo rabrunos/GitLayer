@@ -72,7 +72,7 @@ The [guide](docs/guide.md) covers moving files out of the main branch, sharing l
 ## See your layers outside the terminal
 
 - **On GitHub**, on computers and phones: a [browser script](integrations/browser-script/README.md) shows the files of your layers together with the branch. It only shows, and never changes anything.
-- **In VS Code**: an [extension](integrations/vscode-extension/README.md) marks the files of each layer, turns layers on and off with a click, and says when an imported layer has an update. On Windows it already comes with GitLayer.
+- **In VS Code**: an [extension](integrations/vscode-extension/README.md) marks the files and folders of layers, turns layers on and off with a click, and says when an imported layer has an update. On Windows it already comes with GitLayer.
 
 ## Learn more
 
