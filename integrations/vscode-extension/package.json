@@ -1,7 +1,7 @@
 {
   "name": "gitlayer",
   "displayName": "GitLayer",
-  "description": "Shows which files belong to a GitLayer layer and turns layers on or off",
+  "description": "Shows which files belong to a GitLayer layer, turns layers on or off, and brings updates of imported layers",
   "version": "0.2.0",
   "publisher": "rabrunos",
   "license": "MIT",
@@ -18,11 +18,29 @@
         "title": "Choose Active Layers",
         "category": "GitLayer",
         "icon": { "light": "icons/layers-light.svg", "dark": "icons/layers-dark.svg" }
-      }
+      },
+      { "command": "gitlayer.checkUpdates", "title": "Check for Layer Updates", "category": "GitLayer" },
+      { "command": "gitlayer.update", "title": "Update Layer", "category": "GitLayer" }
     ],
+    "configuration": {
+      "title": "GitLayer",
+      "properties": {
+        "gitlayer.checkForUpdates": {
+          "type": "boolean",
+          "default": true,
+          "description": "Once a day, ask the projects that layers were imported from if there is something new. Nothing is updated without you."
+        }
+      }
+    },
     "menus": {
       "scm/title": [
         { "command": "gitlayer.select", "group": "navigation", "when": "scmProvider == git" }
+      ],
+      "editor/title": [
+        { "command": "gitlayer.update", "group": "navigation", "when": "resourceScheme == gitlayer" }
+      ],
+      "commandPalette": [
+        { "command": "gitlayer.update", "when": "false" }
       ]
     }
   }
