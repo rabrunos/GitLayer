@@ -62,14 +62,17 @@ With [Rust](https://rust-lang.org) 1.89 or newer, you can also build it yourself
 | `git layer add <name> [paths]` | Stages changes and new files in the layer. |
 | `git layer commit <name> -m "..."` | Commits to the layer. Without a name, goes through every layer with staged files. |
 | `git layer import <address> <name>...` | Brings the files of layers from another repository. With `--all`, every layer it has. |
+| `git layer check` | Says which imported layers have something new where they came from. |
+| `git layer update <name>` | Shows what changes in an imported layer and, after you confirm, brings it. |
+| `git layer version <name> [1.0.0]` | Shows the version of a layer, or gives it one. |
 | `git layer diff`, `restore`, `log` `<name>` | Git's own commands, applied to the layer. |
 
-The [guide](docs/guide.md) covers moving files out of the main branch, sharing layers with other people, importing them from other projects, conflicts and worktrees.
+The [guide](docs/guide.md) covers moving files out of the main branch, sharing layers with other people, importing them from other projects, updating them, conflicts and worktrees.
 
 ## See your layers outside the terminal
 
 - **On GitHub**, on computers and phones: a [browser script](integrations/browser-script/README.md) shows the files of your layers together with the branch. It only shows, and never changes anything.
-- **In VS Code**: an [extension](integrations/vscode-extension/README.md) marks the files of each layer and turns layers on and off with a click.
+- **In VS Code**: an [extension](integrations/vscode-extension/README.md) marks the files of each layer, turns layers on and off with a click, and says when an imported layer has an update.
 
 ## Learn more
 

@@ -64,13 +64,50 @@ git layer import https://github.com/owner/project ai tests    # brings these two
 git layer import https://github.com/owner/project --all       # brings all of them
 ```
 
-The address is any that `git fetch` accepts: a site, a folder or the name of a remote. **Only the files come, as they are now, without the history**: each layer starts with one commit of yours. From there it is your layer, and it does not follow the other project.
+The address is any that `git fetch` accepts: a site, a folder or the name of a remote. **Only the files come, as they are now, without the history**: each layer starts with one commit of yours, which says where they came from. From there it is your layer: you can change it, and it only receives something new [when you ask](#update-an-imported-layer).
 
 A layer that you already have is never changed. To bring one with the same name, give it another: `ai:their-ai`.
 
 Nothing enters your folder until you run `git layer on ai`. **Look at what came first**, if you do not know who made it: a layer can have scripts, and instructions that your AI agent will follow. `git ls-tree -r --name-only layer/ai` lists the files, and `git show layer/ai:AGENTS.md` shows one.
 
 To work on the same layer with other people, with its history, [share the branch](#share-a-layer) instead.
+
+## Update an imported layer
+
+```powershell
+git layer check                  # asks every origin for something new
+git layer update ai              # shows what changes, and asks before changing anything
+```
+
+```text
+ai: update available, 1.0.0 -> 1.2.0
+  imported on 2027-01-01 from https://github.com/owner/project (layer/ai)
+```
+
+`update` lists the files that were added, changed and removed. Answer `d` to see the diff, and `y` to update. **Read the diff as you read the files when you imported them**: it comes from the same people.
+
+What you did in the layer stays. Your commits are joined with the update by an ordinary merge, which needs Git 2.38 or newer, and edits that you did not commit are treated as in [Conflicts](#conflicts). When you and the author changed the same place, or your Git is older, nothing is changed and the message has the commands to join them in a folder apart.
+
+Where there is nobody to answer, such as in a script, `update` only shows the changes, with the command that brings exactly those: `git layer update ai --to <commit>`. If the author published something else in the meantime, you still get what you saw.
+
+`check --json` and `update ai --diff --json` give the same information to other programs.
+
+| The layer | What to do |
+| --- | --- |
+| was imported with GitLayer 0.2.0, which did not write the origin | `git layer update ai --from <address>`, once. When the log of the branch is gone, as in another clone, GitLayer cannot tell your changes from the author's, and you join them by hand that time |
+| was imported from a folder of this computer. Its path is not written, because other people can receive the layer | `git layer update ai --from <folder>`, each time |
+| has another name there | `git layer update rules:ai --from <address>`, where `rules` is the name there |
+
+## Give a layer a version
+
+It is optional, and for who publishes layers that other people import:
+
+```powershell
+git layer version ai 1.2.0       # makes a commit in the layer
+git push origin layer/ai
+```
+
+The version is in a small file, `.gitlayer`, at the root of the layer. It stays in the branch and never goes to the project, so each layer can have one, and a `.gitlayer` of yours in the folder is not touched. A version is only a label: `git layer check` compares commits, and also says when there is something new with the same version.
 
 ## Conflicts
 

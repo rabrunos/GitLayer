@@ -5,11 +5,13 @@ mod files;
 mod git;
 mod import;
 mod json;
+mod update;
 
 use std::io::{self, BufRead, IsTerminal, Write};
 
-use engine::{Conflict, FileChange, GitLayer, LayerStatus, SwitchReport, edits_of, list, literal_list};
+use engine::{Conflict, FileChange, GitLayer, LayerStatus, SwitchReport, edits_of, layer_name, list, literal_list};
 use json::Json;
+use update::{Checked, Joined, Plan, Request};
 
 /// A message for the user: what happened and how to continue.
 #[derive(Debug)]
@@ -33,16 +35,30 @@ const HELP: &str = "GitLayer — use layer/<name> branches as layers on top of t
   git layer off <name>                    take the files out; the branch stays
   git layer import <address> <name>...    bring the files of layers from another repository
   git layer import <address> [--all]      show the layers it has, or bring all of them
+  git layer check [--json]                see which imported layers have something new where they came from
+  git layer update <name>                 see what is new in one of them, and bring it if you agree
+      --diff [--json]                     only show the changes
+      --to <commit>                       bring this commit, without asking
+      --from <address>                    where the layer came from, when it does not know or that changed
   git layer list|status [--json] [--read-only]
   git layer add [-f] <name> [path...]     (default: . in the current folder)
   git layer commit <name> [git commit options]
   git layer commit                        go through the layers that have staged files
   git layer diff|restore|log <name> [Git options]
+  git layer version <name> [<version>]    show the version of a layer, or give it a new one
+  git layer version                       show the version of GitLayer
   git layer --cwd <folder> <command>
-  git layer version
 
 A layer is still a branch: git switch layer/<name> selects it as usual.
 ";
+
+/// A text of another person, without what a terminal would follow: characters that move the cursor, change the title or the
+/// colors, or show the letters in another order.
+pub fn plain(text: &str) -> String {
+    let hidden = |letter: char| matches!(letter, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let shown = |letter: char| matches!(letter, '\n' | '\t') || !(letter.is_control() || hidden(letter));
+    text.replace("\r\n", "\n").chars().map(|letter| if shown(letter) { letter } else { '\u{fffd}' }).collect()
+}
 
 /// Prints a line. The reader may be gone, as in `git layer status | head`; that is not an error.
 fn say(text: &str) {
@@ -329,7 +345,8 @@ fn commit_pending(core: &mut GitLayer) -> Result<i32> {
     Ok(0)
 }
 
-fn turn_on(core: &mut GitLayer, name: Option<&str>) -> Result<i32> {
+/// `done`: what to say when everything went well.
+fn turn_on(core: &mut GitLayer, name: Option<&str>, active: &str) -> Result<i32> {
     let done = core.on(name)?;
     let name = &done.name;
     if let Some(entry) = &done.waiting {
@@ -354,7 +371,7 @@ fn turn_on(core: &mut GitLayer, name: Option<&str>) -> Result<i32> {
         return Ok(1);
     }
     let hidden = if done.hidden > 0 { format!("; {} files hidden because their path is taken (git layer status)", done.hidden) } else { String::new() };
-    say(&format!("{name}: active{hidden}"));
+    say(&format!("{name}: {active}{hidden}"));
     print_overruled(&core.overruled_in(name)?);
     if done.saved {
         say(&format!("  What you had staged, where it was different from the file: git show \"{}^2:<path>\"", edits_of(name)));
@@ -412,10 +429,321 @@ fn import_layers(core: &GitLayer, args: &[String]) -> Result<i32> {
     }
     let done = import::import(core, &source, &there, &wanted)?;
     for layer in &done {
-        say(&format!("{}: imported, {} {}", layer.name, layer.files, if layer.files == 1 { "file" } else { "files" }));
+        let version = layer.version.as_ref().map_or_else(String::new, |version| format!(", version {version}"));
+        say(&format!("{}: imported, {} {}{version}", layer.name, layer.files, if layer.files == 1 { "file" } else { "files" }));
     }
     let name = if let [only] = done.as_slice() { &only.name } else { "<name>" };
     say(&format!("To put the files into the project: git layer on {name}"));
+    Ok(0)
+}
+
+/// Shows the version of a layer, or gives it a new one.
+fn layer_version(core: &mut GitLayer, name: &str, new: Option<&str>) -> Result<()> {
+    let shown = name.strip_prefix("layer/").unwrap_or(name);
+    let Some(new) = new else {
+        match core.version(Some(name))? {
+            Some(version) => say(&format!("{shown}: version {version}")),
+            None => say(&format!("{shown}: no version\n  To give it one: git layer version {shown} 1.0.0")),
+        }
+        return Ok(());
+    };
+    let old = core.set_version(Some(name), new)?;
+    if old.as_deref() == Some(new) {
+        say(&format!("{shown}: already version {new}"));
+        return Ok(());
+    }
+    let before = old.map_or_else(String::new, |old| format!(" (it was {old})"));
+    say(&format!("{shown}: version {new}{before}, in a commit of its own"));
+    let remotes = core.repo.git(["remote"]).run()?;
+    let remotes = remotes.text();
+    if let Some(remote) = remotes.lines().find(|remote| *remote == "origin").or_else(|| remotes.lines().next()) {
+        say(&format!("  To publish it: git push {remote} layer/{shown}"));
+    }
+    Ok(())
+}
+
+/// The change of version, or the best that can be said without one.
+fn versions(old: Option<&str>, new: Option<&str>) -> String {
+    match (old, new) {
+        (None, None) => "new commits".to_owned(),
+        (Some(old), Some(new)) if old == new => format!("new commits, still version {old}"),
+        (old, new) => format!("{} -> {}", old.unwrap_or("no version"), new.unwrap_or("no version")),
+    }
+}
+
+/// The day of a date such as 2027-01-01T10:00:00-03:00.
+fn day(date: &str) -> &str {
+    date.split('T').next().unwrap_or(date)
+}
+
+fn print_check(layers: &[Checked]) {
+    if layers.is_empty() {
+        say("No imported layers. To import one: git layer import <address>");
+        return;
+    }
+    for Checked { name, version, origin, news, error } in layers {
+        let own = version.as_ref().map_or_else(String::new, |version| format!(", version {version}"));
+        let (state, next) = match (error, news) {
+            (Some(error), _) => (format!("could not be checked. {error}"), None),
+            (None, Some(news)) => {
+                let change = versions(version.as_deref(), news.version.as_deref());
+                (if change.contains("->") { format!("update available, {change}") } else { change }, None)
+            }
+            (None, None) if origin.address.is_some() => (format!("up to date{own}"), None),
+            (None, None) if origin.commit.is_some() => (
+                format!("imported from a folder of this computer{own}"),
+                Some(format!("To see if it has something new: git layer update {name} --from <folder>")),
+            ),
+            (None, None) => (format!("imported without its origin{own}"), Some(format!("To say it once: git layer update {name} --from <address>"))),
+        };
+        say(&format!("{name}: {state}"));
+        let from = origin.address.as_ref().map_or_else(String::new, |address| format!(" from {address}"));
+        let branch = origin.branch.as_ref().map_or_else(String::new, |branch| format!(" ({branch})"));
+        say(&format!("  imported on {}{from}{branch}", day(&origin.date)));
+        if let Some(next) = next {
+            say(&format!("  {next}"));
+        }
+    }
+    let new: Vec<&Checked> = layers.iter().filter(|layer| layer.news.is_some()).collect();
+    if let [first, rest @ ..] = new.as_slice() {
+        say(&format!("\nTo see the changes and update: git layer update {}", if rest.is_empty() { &first.name } else { "<name>" }));
+    }
+}
+
+fn text_or_null(text: Option<&String>) -> Json {
+    text.map_or(Json::Null, |text| text.as_str().into())
+}
+
+/// The answer of `check --json`. Other programs read it: names and meanings stay.
+fn check_json(layers: &[Checked]) -> String {
+    let layers = Json::list(layers, |Checked { name, version, origin, news, error }| {
+        let source = vec![
+            ("address", text_or_null(origin.address.as_ref())),
+            ("branch", text_or_null(origin.branch.as_ref())),
+            ("commit", text_or_null(origin.commit.as_ref())),
+        ];
+        let news = news.as_ref().map(|news| Json::Object(vec![("commit", news.commit.as_str().into()), ("version", text_or_null(news.version.as_ref()))]));
+        Json::Object(vec![
+            ("name", name.as_str().into()),
+            ("version", text_or_null(version.as_ref())),
+            ("imported", origin.date.as_str().into()),
+            ("source", if origin.commit.is_some() { Json::Object(source) } else { Json::Null }),
+            ("update", news.unwrap_or(Json::Null)),
+            ("error", text_or_null(error.as_ref())),
+        ])
+    });
+    Json::Object(vec![("layers", layers)]).write()
+}
+
+/// The answer of `update --diff --json`. Other programs read it: names and meanings stay.
+fn plan_json(name: &str, plan: Option<&Plan>, diff: &str) -> String {
+    let texts = |items: &[String]| Json::list(items, |text| text.as_str().into());
+    let update = plan.map(|plan| {
+        let (joins, conflicts) = match &plan.result {
+            Joined::Ready { .. } => (true, [].as_slice()),
+            Joined::ByHand(missing) => (false, missing.files.as_slice()),
+        };
+        let files = Json::list(&plan.files, |item| Json::Object(vec![("status", Json::Text(item.status.to_string())), ("path", item.path.as_str().into())]));
+        Json::Object(vec![
+            ("commit", plan.news.commit.as_str().into()),
+            ("version", text_or_null(plan.news.version.as_ref())),
+            ("files", files),
+            ("yours", texts(&plan.yours)),
+            ("joins", joins.into()),
+            ("conflicts", texts(conflicts)),
+            ("diff", diff.into()),
+        ])
+    });
+    let version = plan.map_or(Json::Null, |plan| text_or_null(plan.version.as_ref()));
+    Json::Object(vec![("name", name.into()), ("version", version), ("update", update.unwrap_or(Json::Null))]).write()
+}
+
+fn print_plan(name: &str, plan: &Plan) {
+    say(&format!("{name}: {} (commit {})", versions(plan.version.as_deref(), plan.news.version.as_deref()), &plan.news.commit[..7]));
+    const MOST: usize = 50;
+    for file in plan.files.iter().take(MOST) {
+        let what = match file.status {
+            'A' => "added  ",
+            'D' => "removed",
+            _ => "changed",
+        };
+        say(&format!("  {what}  {}", plain(&file.path)));
+    }
+    if plan.files.len() > MOST {
+        say(&format!("  and {} more", plan.files.len() - MOST));
+    }
+    if plan.files.is_empty() {
+        say("  No file of the project changes.");
+    }
+    if let Joined::Ready { dropped, .. } = &plan.result {
+        if !plan.yours.is_empty() {
+            say(&format!("You also committed changes to {}. Git can join both.", engine::preview(&plan.yours)));
+        }
+        if let Some(dropped) = dropped {
+            say(dropped);
+        }
+    }
+}
+
+/// Shows a diff in the pager, with colors, or as it is to another program.
+fn print_diff(core: &GitLayer, diff: &str) -> Result<()> {
+    if !io::stdout().is_terminal() {
+        let _ = io::stdout().write_all(diff.as_bytes());
+        return Ok(());
+    }
+    // The colors are added here: in the text, the ones of Git could not be told from the ones of the author.
+    let colors = core.repo.git(["config", "--get-colorbool", "color.diff", "true"]).attempt()?.line() == "true";
+    let paint = |line: &str| {
+        let color = match line.as_bytes() {
+            [b'd', b'i', b'f', b'f', b' ', ..] => "1",
+            [b'@', b'@', ..] => "36",
+            [b'+', ..] => "32",
+            [b'-', ..] => "31",
+            _ => "",
+        };
+        if colors && !color.is_empty() { format!("\u{1b}[{color}m{line}\u{1b}[m\n") } else { format!("{line}\n") }
+    };
+    core.repo.page(&plain(diff).lines().map(paint).collect::<String>())
+}
+
+/// How to join by hand what Git cannot join.
+fn explain_by_hand(core: &GitLayer, name: &str, missing: &update::ByHand) -> Result<String> {
+    let why = if missing.files.is_empty() {
+        let git = core.repo.git(["version"]).run()?.line();
+        format!(
+            "You also committed changes to this layer. Git 2.38 or newer joins them with the update, and this one is {}. Nothing was changed.",
+            git.trim_start_matches("git version ")
+        )
+    } else {
+        format!("You and the author changed the same place of {}. Nothing was changed.", plain(&engine::preview(&missing.files)))
+    };
+    let pending = core.pending(name)?;
+    if !pending.is_empty() {
+        return Ok(format!(
+            "{why}\nThe layer also has changes that are not committed: {}. Commit them first, with git layer add {name} and git layer commit {name}, and run git layer update {name} again.",
+            engine::preview(&pending)
+        ));
+    }
+    let parent = core.repo.root.rsplit_once('/').map_or("", |(parent, _)| parent);
+    let mut folder = format!("{parent}/{}-update", name.replace('/', "-"));
+    let mut other = 2;
+    while files::exists(&folder)? {
+        folder = format!("{parent}/{}-update-{other}", name.replace('/', "-"));
+        other += 1;
+    }
+    let folder = files::relative(&core.repo.cwd, &folder);
+    let folder = if folder.contains(|letter: char| !(letter.is_alphanumeric() || "/._-:".contains(letter))) { engine::quote(&folder) } else { folder };
+    let mut lines = vec![why, "To join them by hand, in a folder apart:".to_owned(), format!("  git worktree add {folder} layer/{name}")];
+    if let [keep, _] = missing.commits.as_slice() {
+        lines.push(format!("  git -C {folder} merge --ff-only {keep}"));
+    }
+    lines.extend(missing.commits.last().map(|commit| format!("  git -C {folder} merge {commit}")));
+    lines.push("Git marks both versions in the files in conflict. Leave there what you want, and then:".to_owned());
+    lines.push(format!("  git -C {folder} commit -a"));
+    lines.push(format!("  git worktree remove {folder}"));
+    if core.is_on(name) {
+        lines.push(format!("  git layer on {name}"));
+    }
+    Ok(lines.join("\n"))
+}
+
+fn update_layer(cwd: &str, args: &[String]) -> Result<i32> {
+    let (mut name, mut from, mut to, mut diff, mut json) = (None, None, None, false, false);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let (option, value) = arg.split_once('=').map_or((arg.as_str(), None), |(option, value)| (option, Some(value.to_owned())));
+        match option {
+            "--diff" => diff = true,
+            "--json" => json = true,
+            "--from" | "--to" => {
+                let Some(value) = value.or_else(|| rest.next().cloned()).filter(|value| !value.is_empty()) else {
+                    return fail(format!("{option} needs a value."));
+                };
+                *(if option == "--from" { &mut from } else { &mut to }) = Some(value);
+            }
+            _ if arg.starts_with('-') => return fail(format!("Unknown option: {arg}")),
+            _ if name.is_some() => return fail(format!("git layer update takes the name of one layer: {arg}")),
+            _ => name = Some(arg),
+        }
+    }
+    if json && !diff {
+        return fail("--json is only for git layer update <name> --diff.");
+    }
+    // As in the import: the name there, and the one here.
+    let (there, name) = name.map_or((None, None), |name| name.split_once(':').map_or((None, Some(name.as_str())), |(there, name)| (Some(there), Some(name))));
+    let name = &layer_name(name)?;
+    let there = there.map(|there| there.strip_prefix("layer/").unwrap_or(there));
+    let person = io::stdin().is_terminal() && io::stdout().is_terminal();
+
+    let core = GitLayer::open(cwd, diff)?;
+    if !diff {
+        core.refuse_unmovable(name)?;
+    }
+    let plan = update::prepare(&core, &Request { name, there, from: from.as_deref(), to: to.as_deref(), person: person && !json })?;
+    if json {
+        let text = plan.as_ref().map_or(Ok(String::new()), |plan| plan.diff(&core.repo))?;
+        say(&plan_json(name, plan.as_ref(), &text));
+        return Ok(0);
+    }
+    let Some(plan) = plan else {
+        say(&format!("{name}: nothing new"));
+        return Ok(0);
+    };
+    if diff {
+        print_diff(&core, &plan.diff(&core.repo)?)?;
+        return Ok(0);
+    }
+    if !plan.same_files() {
+        print_plan(name, &plan);
+    }
+    let (commit, _) = match &plan.result {
+        Joined::Ready { commit, dropped } => (commit, dropped),
+        Joined::ByHand(missing) => {
+            warn(&explain_by_hand(&core, name, missing)?);
+            return Ok(1);
+        }
+    };
+    if to.is_none() && !plan.same_files() {
+        if !person {
+            let from = from.map_or_else(String::new, |from| format!(" --from {}", engine::quote(&from)));
+            let there = there.map_or_else(String::new, |there| format!("{there}:"));
+            warn(&format!("Nothing was changed. To bring exactly this: git layer update {there}{name} --to {}{from}", plan.news.commit));
+            return Ok(1);
+        }
+        loop {
+            match ask("Update? [y/N, d shows the diff] ")?.to_lowercase().as_str() {
+                "y" | "yes" => break,
+                "d" | "diff" => print_diff(&core, &plan.diff(&core.repo)?)?,
+                _ => {
+                    say("Nothing was changed.");
+                    return Ok(0);
+                }
+            }
+        }
+    }
+
+    // Time passed since this command looked, and the person can have done something in another terminal.
+    let mut core = GitLayer::open(cwd, false)?;
+    core.refuse_unmovable(name)?;
+    if core.tip(name)? != plan.tip {
+        return fail(format!("Layer {name} has just received another commit. Nothing was changed; run this again."));
+    }
+    core.go_to(name, &plan.tip, commit, "git layer update")?;
+    let learned = plan.learned.as_ref().map(|address| format!("its origin is now {address}"));
+    let done = if plan.same_files() {
+        format!("the files are the same{}", learned.map_or_else(String::new, |learned| format!("; {learned}")))
+    } else {
+        format!(
+            "updated{}",
+            plan.news.version.as_ref().filter(|version| plan.version.as_ref() != Some(version)).map_or_else(String::new, |version| format!(" to {version}"))
+        )
+    };
+    if core.is_on(name) {
+        return turn_on(&mut core, Some(name), &done).map_err(|Error(message)| {
+            Error(format!("{message}\nThe branch layer/{name} already has the update. What is missing is to take the files to it: git layer on {name}"))
+        });
+    }
+    say(&format!("{name}: {done}"));
     Ok(0)
 }
 
@@ -442,7 +770,7 @@ fn run() -> Result<i32> {
         say(HELP);
         return Ok(0);
     }
-    if matches!(command.as_str(), "version" | "--version") {
+    if command == "--version" || (command == "version" && args.peek().is_none()) {
         say(concat!("GitLayer ", env!("CARGO_PKG_VERSION")));
         return Ok(0);
     }
@@ -462,12 +790,36 @@ fn run() -> Result<i32> {
             }
             return Ok(0);
         }
-        "create" | "import" | "on" | "off" | "add" | "commit" | "diff" | "restore" | "log" | "after-switch" => {}
+        "check" => {
+            let json = has(&rest, "--json");
+            if let Some(other) = rest.iter().find(|arg| *arg != "--json") {
+                return fail(format!("git layer check looks at all the imported layers, and takes only --json: {other}"));
+            }
+            // It only asks, and an editor can do it while another command is working.
+            let layers = update::check(&GitLayer::open(&cwd, true)?)?;
+            if json {
+                say(&check_json(&layers))
+            } else {
+                print_check(&layers)
+            }
+            return Ok(0);
+        }
+        "update" => return update_layer(&cwd, &rest),
+        "create" | "import" | "version" | "on" | "off" | "add" | "commit" | "diff" | "restore" | "log" | "after-switch" => {}
         _ => return fail(format!("Unknown command: {command}\n{HELP}")),
     }
     let mut core = GitLayer::open(&cwd, false)?;
     if command == "import" {
         return import_layers(&core, &rest);
+    }
+    if command == "version" {
+        let (name, new) = match rest.as_slice() {
+            [name] => (name, None),
+            [name, new] => (name, Some(new.as_str())),
+            _ => return fail("git layer version takes the name of a layer and, to change it, the new version: git layer version <name> 1.0.0"),
+        };
+        layer_version(&mut core, name, new)?;
+        return Ok(0);
     }
     let force = command == "add" && matches!(rest.first().map(String::as_str), Some("-f" | "--force"));
     if force {
@@ -486,7 +838,7 @@ fn run() -> Result<i32> {
             let commit = core.create(name)?;
             say(&format!("{shown}: {commit}"));
         }
-        "on" => return turn_on(&mut core, name),
+        "on" => return turn_on(&mut core, name, "active"),
         "off" => {
             core.off(name)?;
             say(&format!("{shown}: inactive"));

@@ -50,7 +50,10 @@ It can also happen to files that are not the layer's:
 - Windows refuses paths over 260 characters unless `core.longpaths` is `true`.
 - Turn the layers off before you remove GitLayer. Without it, their files stay ignored, and your edits in them are not in `git status`.
 - Do not edit the block between `# >>> gitlayer` and `# <<< gitlayer` in `.git/info/exclude`: rules of yours inside it are removed.
-- GitLayer does not say that a remote has new commits for a layer. Fetch them as the [guide](guide.md#share-a-layer) shows.
+- `git layer check` only asks where a layer was imported from. It does not say that a remote has new commits for a layer that you share as a branch: fetch them as the [guide](guide.md#share-a-layer) shows.
+- `git layer check` does not ask for a password. A private repository needs one that Git already keeps, or an SSH key that is ready; `git layer update` can ask.
+- An update is joined with your commits only by Git 2.38 or newer. With an older one, GitLayer gives the commands to do it by hand.
+- `.gitlayer`, at the root of a layer, is reserved for its version and never goes to the project.
 
 ## Not tested yet
 

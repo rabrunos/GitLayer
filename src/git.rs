@@ -3,8 +3,10 @@
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use crate::engine::ActiveLayer;
 use crate::{Error, Result, fail, files};
@@ -32,6 +34,7 @@ pub struct Git<'a> {
     untranslated: bool,
     offline: bool,
     talking: bool,
+    alone: Option<Duration>,
     objects: Option<String>,
     input: Option<Vec<u8>>,
 }
@@ -115,6 +118,7 @@ impl Repo {
             untranslated: false,
             offline: false,
             talking: false,
+            alone: None,
             objects: None,
             input: None,
         }
@@ -127,6 +131,15 @@ impl Repo {
             git.arg("-c").arg(without_hooks(layer));
         }
         with_terminal(git, command, args)
+    }
+
+    /// Shows a text with the pager of the user, as Git shows its own answers.
+    pub fn page(&self, text: &str) -> Result<()> {
+        // Git has the pager only for its own commands, and this one shows what it was given.
+        let copy = self.git(["hash-object", "-w", "--stdin"]).input(text).run()?.line();
+        let mut git = self.command(&self.cwd, None);
+        git.arg("--paginate");
+        with_terminal(git, "cat-file", &["blob".to_owned(), copy]).map(drop)
     }
 
     /// `git commit` in a layer: editor, hooks and signing work as usual.
@@ -253,6 +266,15 @@ impl<'a> Git<'a> {
         self
     }
 
+    /// Uses the network with nobody to answer: Git does not ask for a password, and is ended after this time. It cannot have an
+    /// input.
+    pub fn alone(mut self, limit: Duration) -> Self {
+        self.alone = Some(limit);
+        self.untranslated = true;
+        self.config.push("core.askPass=".to_owned());
+        self
+    }
+
     /// Reads and writes the objects in this folder, and not in the one of the repository.
     pub fn objects(mut self, folder: String) -> Self {
         self.objects = Some(folder);
@@ -306,6 +328,12 @@ impl<'a> Git<'a> {
         if let Some(folder) = &self.objects {
             command.env("GIT_OBJECT_DIRECTORY", folder);
         }
+        if self.alone.is_some() {
+            // The last two are for the windows of Git Credential Manager and of SSH.
+            command.env_remove("GIT_ASKPASS").env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never").env("SSH_ASKPASS_REQUIRE", "never");
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        }
         command.stdin(if self.input.is_some() { Stdio::piped() } else { Stdio::null() });
         command.stdout(Stdio::piped()).stderr(if self.talking { Stdio::inherit() } else { Stdio::piped() });
         #[cfg(windows)]
@@ -320,17 +348,46 @@ impl<'a> Git<'a> {
     fn attempt_with(self, options: &[&str]) -> Result<Output> {
         let name = self.name();
         let mut child = self.prepare(options).spawn().map_err(|error| not_started(&error))?;
-        let pipe = child.stdin.take();
-        let output = thread::scope(|scope| {
-            if let (Some(mut pipe), Some(input)) = (pipe, self.input) {
-                // Git may finish without reading all of its input; the exit code decides.
-                scope.spawn(move || drop(pipe.write_all(&input)));
-            }
-            child.wait_with_output()
-        });
+        let output = if let Some(limit) = self.alone {
+            let Some(output) = wait_at_most(child, limit) else {
+                return Ok(Output { code: 1, bytes: Vec::new(), err: format!("There was no answer in {} seconds.", limit.as_secs()) });
+            };
+            output
+        } else {
+            let pipe = child.stdin.take();
+            thread::scope(|scope| {
+                if let (Some(mut pipe), Some(input)) = (pipe, self.input) {
+                    // Git may finish without reading all of its input; the exit code decides.
+                    scope.spawn(move || drop(pipe.write_all(&input)));
+                }
+                child.wait_with_output()
+            })
+        };
         let output = output.map_err(|error| Error(format!("{name} could not be read: {error}")))?;
         Ok(Output { code: output.status.code().unwrap_or(1), err: String::from_utf8_lossy(&output.stderr).trim().to_owned(), bytes: output.stdout })
     }
+}
+
+/// The answer of a command, or none when it took longer than this and was ended.
+fn wait_at_most(child: Child, limit: Duration) -> Option<std::io::Result<std::process::Output>> {
+    let process = child.id().to_string();
+    let (sender, answer) = mpsc::channel();
+    // Nobody waits for this thread: a program that Git started can have the pipes open for longer than Git.
+    thread::spawn(move || drop(sender.send(child.wait_with_output())));
+    let answer = answer.recv_timeout(limit).ok();
+    if answer.is_none() {
+        // Git uses the network through other programs, which have to end too.
+        #[cfg(windows)]
+        let mut end = Command::new("taskkill");
+        #[cfg(windows)]
+        end.args(["/F", "/T", "/PID", &process]);
+        #[cfg(unix)]
+        let mut end = Command::new("kill");
+        #[cfg(unix)]
+        end.args(["-KILL", &format!("-{process}")]);
+        let _ = end.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+    answer
 }
 
 /// Runs both at the same time: what the first one writes is what the second one reads.
