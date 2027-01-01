@@ -9,41 +9,78 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    name: Windows
-    runs-on: windows-latest
+  build:
+    name: Build (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
-    permissions:
-      contents: write
+    strategy:
+      matrix:
+        include:
+          - { system: windows-x64, runner: windows-latest, target: x86_64-pc-windows-msvc, program: git-layer.exe, editor: win32-x64 }
+          # This target has nothing of the system inside or outside, so the same program runs on any distribution.
+          - { system: linux-x64, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, program: git-layer, editor: linux-x64 }
+    env:
+      SYSTEM: ${{ matrix.system }}
+      TARGET: ${{ matrix.target }}
+      PROGRAM: ${{ matrix.program }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo test --locked
-      - run: cargo build --release --locked
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package the program
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$("target/$TARGET/release/$PROGRAM" version)"
+          test "$version" = "GitLayer ${TAG#v}" || { echo "The tag is $TAG, and the program says $version"; exit 1; }
+          mkdir package files
+          cp "target/$TARGET/release/$PROGRAM" LICENSE README.md package/
+          cd package
+          case "$SYSTEM" in
+            windows-*) 7z a -tzip "../files/git-layer-$SYSTEM.zip" . ;;
+            *) tar --owner=0 --group=0 -czf "../files/git-layer-$SYSTEM.tar.gz" "$PROGRAM" LICENSE README.md ;;
+          esac
       # The program goes inside the extension, with the version of the tag.
       - name: Package the VS Code extension
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
+          EDITOR_TARGET: ${{ matrix.editor }}
           NPM_CONFIG_IGNORE_SCRIPTS: "true"
         run: |
           cp -r integrations/vscode-extension extension
           mkdir extension/bin
-          cp target/release/git-layer.exe extension/bin/
+          cp "target/$TARGET/release/$PROGRAM" extension/bin/
           cp LICENSE extension/
           cd extension
-          npx --yes @vscode/vsce@4.1.1 package "${TAG#v}" --target win32-x64 --no-git-tag-version --no-update-package-json --out ../gitlayer-vscode-windows-x64.vsix
-      - name: Draft the release
+          npx --yes @vscode/vsce@4.1.1 package "${TAG#v}" --target "$EDITOR_TARGET" --no-git-tag-version --no-update-package-json --out "../files/gitlayer-vscode-$SYSTEM.vsix"
+      - name: Write the checksums
         shell: bash
-        env:
+        run: |
+          cd files
+          for file in *; do sha256sum "$file" | tee "$file.sha256"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.system }}
+          path: files
+
+  draft:
+    name: Draft the release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          merge-multiple: true
+      - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: |
-          version="$(target/release/git-layer.exe version)"
-          test "$version" = "GitLayer ${TAG#v}" || { echo "The tag is $TAG, and the program says $version"; exit 1; }
-          mkdir package
-          cp target/release/git-layer.exe LICENSE README.md package/
-          (cd package && 7z a -tzip ../git-layer-windows-x64.zip .)
-          for file in git-layer-windows-x64.zip gitlayer-vscode-windows-x64.vsix; do sha256sum "$file" | tee "$file.sha256"; done
-          gh release create "$TAG" git-layer-windows-x64.zip* gitlayer-vscode-windows-x64.vsix* --draft --verify-tag --title "GitLayer ${TAG#v}" --generate-notes
+        run: gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "GitLayer ${TAG#v}" --generate-notes

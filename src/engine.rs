@@ -312,7 +312,7 @@ fn unknown(name: &str) -> String {
 /// What Git said, and the way out for the most common reason on Windows.
 fn explained(error: &str) -> String {
     let hint = "\nTo let Git use long paths in this project: git config core.longpaths true";
-    if error.contains("Filename too long") || error.contains("File name too long") { format!("{error}{hint}") } else { error.to_owned() }
+    if cfg!(windows) && error.contains("Filename too long") { format!("{error}{hint}") } else { error.to_owned() }
 }
 
 fn unresolved(layer: &ActiveLayer) -> String {
@@ -584,10 +584,15 @@ pub fn mixed_up(one: &str, other: &str) -> bool {
     different.is_some_and(|(one, other)| one.to_lowercase() == other.to_lowercase())
 }
 
-/// A name as a literal rule of `info/exclude`.
+/// A name as a literal rule of `info/exclude`. Each rule is a line, so a name with the end of one in it needs another way to
+/// write it, and this one matches no letter.
 fn rule(path: &str) -> String {
     let mut rule = String::from('/');
     for letter in path.chars() {
+        if matches!(letter, '\n' | '\r') {
+            rule.push_str("[[:cntrl:]]");
+            continue;
+        }
         if matches!(letter, '\\' | '*' | '?' | '[' | ']' | ' ' | '#' | '!') {
             rule.push('\\');
         }
@@ -597,7 +602,14 @@ fn rule(path: &str) -> String {
 }
 
 fn read_worktrees(repo: &Repo) -> Result<HashMap<String, Worktree>> {
-    let answer = repo.git(["worktree", "list", "--porcelain", "-z"]).run()?;
+    let answer = repo.git(["worktree", "list", "--porcelain", "-z"]).attempt()?;
+    if answer.code == 129 {
+        // Git does not know one of the options.
+        return fail(format!("GitLayer needs Git 2.36 or newer, and this one is {}.", repo.git(["version"]).run()?.line().replace("git version ", "")));
+    }
+    if !answer.ok() {
+        return fail(answer.err);
+    }
     let mut known = HashMap::new();
     for record in answer.text().split("\0\0") {
         let field = |name: &str| record.split('\0').find_map(|line| line.strip_prefix(name)).unwrap_or_default().to_owned();
@@ -920,7 +932,7 @@ impl GitLayer {
             },
             || both(|| read_worktrees(&repo), || repo.git(["log", "-g", "-n", "200", "--date=unix", "--format=%H%x09%gd%x09%gs", "HEAD", "--"]).attempt()),
         );
-        let (dirs, refs, trees, log) = (dirs?, refs?, trees?, log?);
+        let (trees, dirs, refs, log) = (trees?, dirs?, refs?, log?);
         let dirs = dirs.text();
         let mut lines = dirs.lines();
         let (Some(root), Some(git_dir), Some(common_dir)) = (lines.next(), lines.next(), lines.next()) else {
@@ -932,6 +944,13 @@ impl GitLayer {
         repo.git_dir = absolute("", git_dir);
         repo.common_dir = absolute("", common_dir);
         let _ = WORKTREE.set(files::relative(&repo.common_dir, &repo.git_dir));
+        if cfg!(target_os = "linux") {
+            // Git looked at the disk when it created the repository.
+            let config = files::read_text(&join(&repo.common_dir, "config"))?.unwrap_or_default().to_lowercase();
+            if config.lines().any(|line| line.split_once('=').is_some_and(|(name, value)| name.trim() == "ignorecase" && value.trim() == "true")) {
+                files::ignore_case();
+            }
+        }
 
         let selected = match trees.get(&place(&repo.root)) {
             Some(tree) => tree.branch.clone(),
@@ -1043,9 +1062,13 @@ impl GitLayer {
     /// Takes away the lock that a Git that died left on the layer's index.
     fn unlock(&self, at: usize) -> Result<()> {
         let name = &self.layers[at].name;
-        files::remove(&self.state_file(at, "index.lock")).or_else(|_| {
-            fail(format!("Git is still writing the files of layer {name}, from a command that was interrupted. Wait for it to end and run this again."))
-        })
+        let lock = self.state_file(at, "index.lock");
+        if files::is_open(&lock) || files::remove(&lock).is_err() {
+            return fail(format!(
+                "Git is still writing the files of layer {name}, from a command that was interrupted. Wait for it to end and run this again."
+            ));
+        }
+        Ok(())
     }
 
     fn finish(&self, at: usize) -> Result<()> {
@@ -2021,7 +2044,17 @@ impl GitLayer {
             || self.repo.git(["read-tree", "HEAD"]).layer(layer).run(),
         );
         read?;
-        let mut visible = listed?.list();
+        let mut visible = match listed?.names() {
+            Ok(names) => names,
+            Err(Error(message)) => {
+                if !resumed {
+                    // Nothing is on disk yet, and `off` could not take out a file that cannot be there.
+                    self.finish(at)?;
+                    self.forget(at)?;
+                }
+                return fail(format!("{message} Nothing was changed."));
+            }
+        };
         let about: Vec<String> = visible.iter().position(|file| file == ABOUT).map(|at| visible.remove(at)).into_iter().collect();
         let others = self.others(at);
         let blocked = PathSet::new(&blocked_folders(&self.repo, &visible)?);
@@ -2427,9 +2460,10 @@ impl GitLayer {
             return fail(unresolved(&self.layers[at]));
         }
         // The new commit may have a name that this system does not accept. Found out later, the files would be gone.
+        self.repo.git(["ls-tree", "-r", "--name-only", "-z", &tip]).run()?.names().map_err(|Error(reason)| self.unusable(at, &reason))?;
         let readable = self.on_a_copy(at, false, |core| core.repo.git(["read-tree", &tip]).layer(&core.layers[at]).attempt())?;
         if !readable.ok() {
-            return fail(format!("{}\nLayer {name} has new commits that cannot be used on this computer. Nothing was changed.", readable.err));
+            return Err(self.unusable(at, &readable.err));
         }
         if let Step::Failed(message) = step {
             return fail(message);
@@ -2464,6 +2498,17 @@ impl GitLayer {
         }
         self.keep_filtered(at, &changed)?;
         self.update_under_edits(at, &tip)
+    }
+
+    /// The branch has a commit with a name that cannot be here. Every command asks for it until the branch goes back.
+    fn unusable(&self, at: usize, reason: &str) -> Error {
+        let ActiveLayer { name, head, .. } = &self.layers[at];
+        let back = if self.selected_in(name).is_some() {
+            String::new()
+        } else {
+            format!("\n  To keep working with the files that you have, take the branch back to their commit: git update-ref refs/heads/layer/{name} {head}")
+        };
+        Error(format!("{reason}\nLayer {name} has new commits that cannot be used on this computer. Nothing was changed.{back}"))
     }
 
     /// To start over, Git writes every file again. With a filter that fails, as the one of Git LFS without a network, none would
@@ -2535,7 +2580,7 @@ impl GitLayer {
         let old = self.layers[at].head.clone();
         let name = self.layers[at].name.clone();
         let ask = ["diff-tree", "-r", "--raw", "--no-abbrev", "--no-renames", "-z", &old, tip];
-        let changes = self.repo.git(ask).layer(&self.layers[at]).run()?.list();
+        let changes = self.repo.git(ask).layer(&self.layers[at]).run()?.changes().map_err(|Error(reason)| self.unusable(at, &reason))?;
         let (about, updated): (Vec<_>, Vec<_>) = changes.as_chunks::<2>().0.iter().partition(|[_, file]| file == ABOUT);
         let updated: Vec<String> = updated.into_iter().map(|[_, file]| file.clone()).collect();
         self.begin(at, &format!("{old} {tip} update"))?;
@@ -3206,7 +3251,9 @@ impl GitLayer {
         for item in wanted {
             let full = absolute(&self.repo.cwd, item);
             let typed = if files::is_absolute(item) { files::inside(&self.repo.root, &full) } else { None };
-            let scope = typed.or_else(|| files::inside(&self.repo.root, &absolute(&self.repo.folder, &files::relative(&self.repo.cwd, &full))));
+            let scope = typed
+                .or_else(|| files::inside(&self.repo.root, &absolute(&self.repo.folder, &files::relative(&self.repo.cwd, &full))))
+                .or_else(|| files::inside_by_link(&self.repo.root, &full));
             let Some(scope) = scope else { return fail(format!("Path outside the repository: {item}")) };
             if fold(&scope) == ABOUT && look(&self.on_disk(&scope))?.is_none_or(|found| !found.is_dir()) {
                 let name = &self.layers[at].name;
@@ -3312,7 +3359,8 @@ impl GitLayer {
         // Git would take the hidden file out of the layer, to have a place for the other one.
         let (behind, names) = (PathSet::new(&layer.files.hidden), layer.files.hidden.iter().map(|file| fold(file)).collect::<HashSet<_>>());
         let (free, in_the_way): (Vec<String>, Vec<String>) = untracked
-            .list()
+            .names()
+            .map_err(|Error(message)| Error(format!("{message} Nothing was changed. Rename it, or say what to add: git layer add {} <paths>", layer.name)))?
             .into_iter()
             .filter(|file| !file.ends_with('/') && !is_inside(ABOUT, &fold(file)) && !self.main.conflicts(file) && !others.conflicts(file))
             .filter(|file| !mine.conflicts(file) && !left.contains(&*fold(file)))

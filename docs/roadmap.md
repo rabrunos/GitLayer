@@ -8,4 +8,5 @@ The first rule for everything here: **never destroy a file of the user.** The or
 4. **Updates for imported layers.** Done in the terminal and in VS Code: see the [guide](guide.md#update-an-imported-layer).
 5. **The color of each layer in VS Code**, the same as on GitHub. Done, as a setting of the [extension](../integrations/vscode-extension/README.md#a-color-for-each-layer).
 6. **Layer files in searches.** Find a general way for search tools not to skip them.
-7. **Linux and macOS.**
+7. **Linux.** Done: the tests run on Ubuntu with every change, and passed on Debian, Fedora and Alpine.
+8. **macOS.** After Linux has been in use for some time.

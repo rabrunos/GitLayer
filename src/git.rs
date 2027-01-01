@@ -60,6 +60,31 @@ impl Output {
     pub fn list(&self) -> Vec<String> {
         self.text().split('\0').filter(|item| !item.is_empty()).map(str::to_owned).collect()
     }
+    /// The same, for files that are going to enter a layer.
+    pub fn names(&self) -> Result<Vec<String>> {
+        check_names(self.bytes.split(|byte| *byte == 0))?;
+        Ok(self.list())
+    }
+    /// The answer of `diff-tree --raw`, where every second item is a file. What goes away can have any name.
+    pub fn changes(&self) -> Result<Vec<String>> {
+        let items: Vec<&[u8]> = self.bytes.split(|byte| *byte == 0).collect();
+        check_names(items.as_chunks::<2>().0.iter().filter(|[change, _]| !change.ends_with(b" D")).map(|[_, file]| *file))?;
+        Ok(self.list())
+    }
+}
+
+/// To compare the files of a layer with what is on disk, GitLayer has to read their names.
+fn check_names<'a>(names: impl Iterator<Item = &'a [u8]>) -> Result<()> {
+    for name in names {
+        let shown = String::from_utf8_lossy(name);
+        if std::str::from_utf8(name).is_err() {
+            return fail(format!("A layer can only have names in UTF-8, and this one is not: {shown}."));
+        }
+        if files::too_long(&shown) {
+            return fail(format!("This name is too long for this computer: {shown}."));
+        }
+    }
+    Ok(())
 }
 
 /// Input for the commands that read a list with `-z --stdin`.
@@ -370,24 +395,40 @@ impl<'a> Git<'a> {
 
 /// The answer of a command, or none when it took longer than this and was ended.
 fn wait_at_most(child: Child, limit: Duration) -> Option<std::io::Result<std::process::Output>> {
-    let process = child.id().to_string();
+    let process = child.id();
     let (sender, answer) = mpsc::channel();
     // Nobody waits for this thread: a program that Git started can have the pipes open for longer than Git.
     thread::spawn(move || drop(sender.send(child.wait_with_output())));
     let answer = answer.recv_timeout(limit).ok();
     if answer.is_none() {
         // Git uses the network through other programs, which have to end too.
-        #[cfg(windows)]
-        let mut end = Command::new("taskkill");
-        #[cfg(windows)]
-        end.args(["/F", "/T", "/PID", &process]);
-        #[cfg(unix)]
-        let mut end = Command::new("kill");
-        #[cfg(unix)]
-        end.args(["-KILL", &format!("-{process}")]);
-        let _ = end.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        end_all(process);
     }
     answer
+}
+
+/// Ends a process and the ones that it started.
+#[cfg(windows)]
+fn end_all(process: u32) {
+    let mut end = Command::new("taskkill");
+    end.args(["/F", "/T", "/PID", &process.to_string()]);
+    let _ = end.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
+/// The same, for one that has a group of its own. Never with the program `kill`: the one of Debian and Ubuntu reads only the
+/// first digit of the number of a group, and then it can end every program of the user.
+#[cfg(unix)]
+fn end_all(process: u32) {
+    const SIGKILL: i32 = 9;
+    if let Some(group) = i32::try_from(process).ok().filter(|group| *group > 1) {
+        // SAFETY: plain values go in, and the group is the one that was created for this process.
+        unsafe { kill(-group, SIGKILL) };
+    }
+}
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn kill(process: i32, signal: i32) -> i32;
 }
 
 /// Runs both at the same time: what the first one writes is what the second one reads.
@@ -433,8 +474,8 @@ fn finish<T>(thread: thread::ScopedJoinHandle<'_, T>) -> T {
     thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// This process, as the marks of an operation name it: the number and, on Windows, the moment when it started. Windows soon
-/// gives the number of a process that ended to another one.
+/// This process, as the marks of an operation name it: the number and, where the system says it, the moment when it started.
+/// Windows soon gives the number of a process that ended to another one, and a container too.
 pub fn myself() -> String {
     let id = std::process::id();
     format!("{id} {}", started(id).unwrap_or(0))
@@ -481,12 +522,26 @@ fn started(id: u32) -> Option<u64> {
     }
 }
 
-/// Whether a process is alive. Other systems take long to use a number again, so they do not say when it started.
-#[cfg(unix)]
+/// The same, in steps of the clock since the computer started.
+#[cfg(target_os = "linux")]
 fn started(id: u32) -> Option<u64> {
-    unsafe extern "C" {
-        fn kill(id: i32, signal: i32) -> i32;
-    }
+    let Ok(text) = std::fs::read(format!("/proc/{id}/stat")) else { return alive(id) };
+    // <number> (<name>) <state> <18 numbers> <start> ...: the name can have spaces and parentheses.
+    let text = String::from_utf8_lossy(&text);
+    let mut fields = text.rsplit_once(')')?.1.split_whitespace();
+    // One that ended keeps its number until its parent asks how.
+    let ended = matches!(fields.next()?, "Z" | "X");
+    (!ended).then(|| fields.nth(18).and_then(|start| start.parse().ok()).unwrap_or(0))
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn started(id: u32) -> Option<u64> {
+    alive(id)
+}
+
+/// Zero when the process is alive.
+#[cfg(unix)]
+fn alive(id: u32) -> Option<u64> {
     let id = i32::try_from(id).ok().filter(|id| *id != 0)?;
     // SAFETY: signal 0 only asks whether the process exists.
     let alive = unsafe { kill(id, 0) == 0 || std::io::Error::last_os_error().kind() == std::io::ErrorKind::PermissionDenied };
@@ -504,6 +559,6 @@ mod tests {
         assert!(!running("2147483647 1"));
         assert!(!running("0000"));
         // Another process had this number before.
-        assert_eq!(running(&format!("{} 1", std::process::id())), cfg!(unix));
+        assert_eq!(running(&format!("{} 1", std::process::id())), cfg!(target_os = "macos"));
     }
 }

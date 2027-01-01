@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  suite:
-    name: Git 2.36 (${{ matrix.part }})
+  windows:
+    name: Git 2.36 (Windows, ${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
@@ -43,5 +43,39 @@ jobs:
           echo "GIT_LAYER_GIT=$(cygpath -m "$RUNNER_TEMP/git/cmd/git.exe")" >> "$GITHUB_ENV"
       - run: npm ci --ignore-scripts
       - run: npm test
+        env:
+          GITLAYER_TESTS: ${{ matrix.part }}
+
+  # Alpine 3.16 has this Git. It also has no glibc, so this runs the program as the release builds it.
+  linux:
+    name: Git 2.36 (Linux, ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          mkdir -p target/release
+          cp target/x86_64-unknown-linux-musl/release/git-layer target/release/
+      - name: Turn on the tests layer
+        run: |
+          git fetch --depth 1 origin +refs/heads/layer/tests:refs/remotes/origin/layer/tests
+          target/release/git-layer on tests
+      - name: Prepare the container
+        run: |
+          docker build --tag old - <<'END'
+          FROM node:22-alpine
+          RUN apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/v3.16/main "git<2.37"
+          END
+          docker run --rm old git version | tee /dev/stderr | grep -q "version 2\.36\."
+      - run: docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/project" --workdir /project --env CI --env GITLAYER_TESTS old node tests/run.ts
         env:
           GITLAYER_TESTS: ${{ matrix.part }}

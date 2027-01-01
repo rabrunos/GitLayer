@@ -5,13 +5,28 @@ use std::collections::HashSet;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use crate::{Error, Result};
 
-/// Name to compare: Windows and macOS do not tell upper from lower case.
+/// Windows and macOS do not tell upper from lower case.
+const ONE_CASE: bool = cfg!(any(windows, target_os = "macos"));
+static ONE_CASE_HERE: OnceLock<()> = OnceLock::new();
+
+/// The disk of this project does not tell them either, as the ones of Windows do in WSL.
+pub fn ignore_case() {
+    let _ = ONE_CASE_HERE.set(());
+}
+
+/// Name of a file of the project, to compare.
 pub fn fold(path: &str) -> Cow<'_, str> {
-    if cfg!(any(windows, target_os = "macos")) { Cow::Owned(path.to_lowercase()) } else { Cow::Borrowed(path) }
+    if ONE_CASE || ONE_CASE_HERE.get().is_some() { Cow::Owned(path.to_lowercase()) } else { Cow::Borrowed(path) }
+}
+
+/// The same for a full path, which can go through other disks.
+fn fold_full(path: &str) -> Cow<'_, str> {
+    if ONE_CASE { Cow::Owned(path.to_lowercase()) } else { Cow::Borrowed(path) }
 }
 
 /// Length of the root: `/`, `C:/` or `//server/share/`. Zero when the path is relative.
@@ -85,12 +100,12 @@ pub fn join(folder: &str, path: &str) -> String {
 pub fn relative(from: &str, to: &str) -> String {
     let (from_root, from_rest) = from.split_at(root_length(from));
     let (to_root, to_rest) = to.split_at(root_length(to));
-    if fold(from_root) != fold(to_root) {
+    if fold_full(from_root) != fold_full(to_root) {
         return to.to_owned();
     }
     let from: Vec<&str> = from_rest.split('/').filter(|part| !part.is_empty()).collect();
     let to: Vec<&str> = to_rest.split('/').filter(|part| !part.is_empty()).collect();
-    let shared = from.iter().zip(&to).take_while(|(a, b)| fold(a) == fold(b)).count();
+    let shared = from.iter().zip(&to).take_while(|(a, b)| fold_full(a) == fold_full(b)).count();
     let mut parts = vec![".."; from.len() - shared];
     parts.extend(&to[shared..]);
     parts.join("/")
@@ -102,9 +117,18 @@ pub fn inside(folder: &str, path: &str) -> Option<String> {
     (path != ".." && !path.starts_with("../") && root_length(&path) == 0).then_some(path)
 }
 
+/// The same, when the path goes through a link to the folder, or uses another name of it. What comes after the folder is kept
+/// as it is, and a link there is not followed.
+pub fn inside_by_link(folder: &str, path: &str) -> Option<String> {
+    let real = |path: &str| fs::canonicalize(disk(path)).ok();
+    let target = real(folder)?;
+    let ends = path.match_indices('/').map(|(at, _)| at).filter(|at| *at >= root_length(path)).chain([path.len()]);
+    ends.into_iter().find(|end| real(&path[..*end]).as_ref() == Some(&target)).map(|end| path[end..].trim_start_matches('/').to_owned())
+}
+
 /// Full path to compare with others.
 pub fn place(path: &str) -> String {
-    fold(&absolute("", path)).into_owned()
+    fold_full(&absolute("", path)).into_owned()
 }
 
 /// Folders above a repository path, the closest first.
@@ -157,6 +181,11 @@ impl PathSet {
         let key = fold(file);
         self.files.contains(&*key) || self.folders.contains(&*key) || folders(&key).any(|folder| self.files.contains(folder))
     }
+}
+
+/// Whether a name of this path is longer than a disk accepts.
+pub fn too_long(path: &str) -> bool {
+    path.split('/').any(|name| if cfg!(windows) { name.encode_utf16().count() } else { name.len() } > 255)
 }
 
 /// The form in which Windows takes the name literally: long paths work, and `name.` is not read as `name`.
@@ -244,10 +273,21 @@ pub fn remove_folder(path: &str) {
     let _ = fs::remove_dir_all(disk(path));
 }
 
+/// Gives a file the permissions that another one has. Where the system does not let anyone change them, as on a disk of Windows
+/// seen by Linux, they stay as they are.
+fn permit(old: &Metadata, new: &str) {
+    if cfg!(unix) && fs::symlink_metadata(disk(new)).is_ok_and(|now| now.permissions() != old.permissions()) {
+        let _ = fs::set_permissions(disk(new), old.permissions());
+    }
+}
+
 /// Replaces the file in one step: a crash halfway must not take its old content with it.
 pub fn replace(path: &str, content: &[u8]) -> Result<()> {
     let draft = format!("{path}.layer");
     write(&draft, content)?;
+    if let Some(old) = look(path)?.filter(Metadata::is_file) {
+        permit(&old, &draft);
+    }
     if fs::rename(disk(&draft), disk(path)).is_err() {
         // On Windows the replacement fails while another program is reading the file.
         done(path, fs::copy(disk(&draft), disk(path)))?;
@@ -256,12 +296,34 @@ pub fn replace(path: &str, content: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Tells whether a file is still the same: when it was written, and its size.
-pub type Stamp = (SystemTime, u64);
+/// Tells whether a file is still the same: when it was written, its size and, on Linux, its number. The time there has steps
+/// of some milliseconds, and Git writes a new file each time.
+pub type Stamp = (SystemTime, u64, u64);
 
 pub fn stamp(path: &str) -> Result<Option<Stamp>> {
     let Some(data) = look(path)? else { return Ok(None) };
-    Ok(Some((done(path, data.modified())?, data.len())))
+    #[cfg(unix)]
+    let number = std::os::unix::fs::MetadataExt::ino(&data);
+    #[cfg(not(unix))]
+    let number = 0;
+    Ok(Some((done(path, data.modified())?, data.len(), number)))
+}
+
+/// Whether a program has this file open. Windows does not delete it then, so only the others have to ask.
+#[cfg(target_os = "linux")]
+pub fn is_open(path: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(file) = fs::symlink_metadata(path) else { return false };
+    let entries = |folder: PathBuf| fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    // The name first, because to look at what is open can take long on a network folder.
+    let named = |open: &PathBuf| fs::read_link(open).is_ok_and(|to| to.file_name() == PathBuf::from(path).file_name());
+    let same = |open: PathBuf| fs::metadata(open).is_ok_and(|open| (open.dev(), open.ino()) == (file.dev(), file.ino()));
+    entries("/proc".into()).flat_map(|process| entries(process.join("fd"))).filter(named).any(same)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn is_open(_: &str) -> bool {
+    false
 }
 
 /// Whether a folder has nothing inside.
@@ -273,11 +335,13 @@ pub fn is_empty(path: &str) -> Result<bool> {
 /// changed after it was written.
 pub fn duplicate(from: &str, to: &str) -> Result<Vec<u8>> {
     let mut source = done(from, File::open(disk(from)))?;
-    let time = done(from, source.metadata().and_then(|data| data.modified()))?;
+    let data = done(from, source.metadata())?;
+    let time = done(from, data.modified())?;
     let mut content = Vec::new();
     done(from, source.read_to_end(&mut content))?;
     let mut copy = done(to, File::create(disk(to)))?;
     done(to, copy.write_all(&content).and_then(|()| copy.set_modified(time)))?;
+    permit(&data, to);
     Ok(content)
 }
 
@@ -308,7 +372,7 @@ pub fn hold(path: &str) -> Result<Option<Held>> {
         match File::options().write(true).create_new(true).open(disk(path)) {
             Ok(_) => return Ok(Some(Held(path.to_owned()))),
             // On Windows, a file that is being deleted gives the other error.
-            Err(error) if matches!(error.kind(), ErrorKind::AlreadyExists | ErrorKind::PermissionDenied) => {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists || (cfg!(windows) && error.kind() == ErrorKind::PermissionDenied) => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             Err(error) => return Err(Error::at(path, &error)),
@@ -404,5 +468,7 @@ mod tests {
         assert_eq!(relative("/project/src", "/project/bin/x"), "../bin/x");
         assert_eq!(inside("/project", "/project2"), None);
         assert_eq!(join("/", "file"), "/file");
+        assert!(too_long(&format!("a/{}", "\u{e7}".repeat(128))));
+        assert!(!too_long(&format!("{0}/{0}", "a".repeat(255))));
     }
 }

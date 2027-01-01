@@ -48,6 +48,8 @@ It can also happen to files that are not the layer's:
 - During `git layer commit`, the hooks see only the files of the layer, and the ones that a `!` rule in a `.gitignore` shows: a hook with `git add -A` puts those in the layer. `git clean` and `git stash -u` are refused there, because they would take the project off the disk; `--no-verify` commits without hooks. The second one leaves an entry in your stash each time. A hook that runs `git stash pop` without checking that it stashed something brings back an old entry of yours. Regular Git refuses when the same files have other edits; in a layer it writes over them, and the message says how to see what they had.
 - On Windows, a folder with accents renamed only in capitals, such as `ação` to `AÇÃO`, stops being ignored. Rename it back, or turn the layer off and on.
 - Windows refuses paths over 260 characters unless `core.longpaths` is `true`.
+- A layer cannot have a file whose name is not in UTF-8, which Linux allows, nor one that is too long for your computer. `on` and `add` say which one and change nothing.
+- When `.git/info/exclude` is a link to another file, GitLayer puts a copy in its place. Its rules are only for this project.
 - Turn the layers off before you remove GitLayer. Without it, their files stay ignored, and your edits in them are not in `git status`.
 - Do not edit the block between `# >>> gitlayer` and `# <<< gitlayer` in `.git/info/exclude`: rules of yours inside it are removed.
 - `git layer check` only asks where a layer was imported from. It does not say that a remote has new commits for a layer that you share as a branch: fetch them as the [guide](guide.md#share-a-layer) shows.
@@ -57,6 +59,7 @@ It can also happen to files that are not the layer's:
 
 ## Not tested yet
 
-- Linux and macOS.
-- The versions of Git between 2.36 and 2.56. The tests run with these two.
+- macOS.
+- WSL itself. What it has of its own was checked on Linux, one thing at a time: an NTFS disk, a disk that does not tell `a` from `A`, and a project that Windows left with a layer on.
+- Every version of Git. The tests run with 2.36 and the latest one, on Windows and Linux. On 1 January 2027 they also passed with 2.39 and 2.43, the ones of Debian 12 and Ubuntu 24.04, and on an ARM processor.
 - Commit signing with GPG. Signing with SSH, Git LFS, filters, line endings and submodules were checked in small scenarios.
