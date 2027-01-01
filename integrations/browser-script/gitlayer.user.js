@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GitLayer for GitHub
 // @namespace    https://github.com/rabrunos/GitLayer
-// @version      0.4.0
+// @version      0.5.0
 // @description  Shows GitLayer layers on GitHub. View only: it never creates, changes, commits or deletes anything.
 // @author       rabrunos
 // @homepageURL  https://github.com/rabrunos/GitLayer
@@ -48,87 +48,105 @@
     'M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12',
     'M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17',
   ];
+  const LAYERS_PLUS = [
+    'M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 .83.18 2 2 0 0 0 .83-.18l8.58-3.9a1 1 0 0 0 0-1.831z',
+    'M16 17h6', 'M19 14v6', 'M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 .825.178', 'M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l2.116-.962',
+  ];
+  const IMPORT = [
+    'M12 7v15', 'M2 12a1 1 0 0 0 .58.91l5.093 2.316', 'M22 12a1 1 0 0 1-.59.92l-5.077 2.308', 'm9 19 3 3 3-3',
+    'M8 10.37 2.6 7.91a1 1 0 0 1 0-1.831l8.57-3.9a2 2 0 0 1 1.66.001l8.59 3.91a1 1 0 0 1 0 1.831l-5.392 2.45',
+  ];
   const FOLDER = 'M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z';
   const FOLDER_OPEN = 'M.513 1.513A1.75 1.75 0 0 1 1.75 1h3.5c.55 0 1.07.26 1.4.7l.9 1.2a.25.25 0 0 0 .2.1H13a1 1 0 0 1 1 1v.5H2.75a.75.75 0 0 0 0 1.5h11.978a1 1 0 0 1 .994 1.117L15 13.25A1.75 1.75 0 0 1 13.25 15H1.75A1.75 1.75 0 0 1 0 13.25V2.75c0-.464.184-.91.513-1.237Z';
   const FILE = 'M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z';
   const CHEVRON = 'M4.7 10c-.2 0-.4-.1-.5-.2-.3-.3-.3-.8 0-1.1L6.9 6 4.2 3.3c-.3-.3-.3-.8 0-1.1.3-.3.8-.3 1.1 0l3.3 3.2c.3.3.3.8 0 1.1L5.3 9.7c-.2.2-.4.3-.6.3Z';
-  const IMPORT = 'M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14ZM7.25 7.689V2a.75.75 0 0 1 1.5 0v5.689l1.97-1.969a.749.749 0 1 1 1.06 1.06l-3.25 3.25a.749.749 0 0 1-1.06 0L4.22 6.78a.749.749 0 1 1 1.06-1.06l1.97 1.969Z';
   const COPY = 'M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25ZM5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z';
   const CHECK = 'M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z';
   const BACK = 'M7.78 12.53a.75.75 0 0 1-1.06 0L2.47 8.28a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L4.81 7h7.44a.75.75 0 0 1 0 1.5H4.81l2.97 2.97a.75.75 0 0 1 0 1.06Z';
   const GEAR = 'M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 10.16 1.29l.288 1.107c.018.066.079.158.212.224.231.114.454.243.668.386.123.082.233.09.299.071l1.103-.303c.644-.176 1.392.021 1.82.63.27.385.506.792.704 1.218.315.675.111 1.422-.364 1.891l-.814.806c-.049.048-.098.147-.088.294.016.257.016.515 0 .772-.01.147.038.246.088.294l.814.806c.475.469.679 1.216.364 1.891a7.977 7.977 0 0 1-.704 1.217c-.428.61-1.176.807-1.82.63l-1.102-.302c-.067-.019-.177-.011-.3.071a5.909 5.909 0 0 1-.668.386c-.133.066-.194.158-.211.224l-.29 1.106c-.168.646-.715 1.196-1.458 1.26a8.006 8.006 0 0 1-1.402 0c-.743-.064-1.289-.614-1.458-1.26l-.289-1.106c-.018-.066-.079-.158-.212-.224a5.738 5.738 0 0 1-.668-.386c-.123-.082-.233-.09-.299-.071l-1.103.303c-.644.176-1.392-.021-1.82-.63a8.12 8.12 0 0 1-.704-1.218c-.315-.675-.111-1.422.363-1.891l.815-.806c.05-.048.098-.147.088-.294a6.214 6.214 0 0 1 0-.772c.01-.147-.038-.246-.088-.294l-.815-.806C.635 6.045.431 5.298.746 4.623a7.92 7.92 0 0 1 .704-1.217c.428-.61 1.176-.807 1.82-.63l1.102.302c.067.019.177.011.3-.071.214-.143.437-.272.668-.386.133-.066.194-.158.211-.224l.29-1.106C6.009.645 6.556.095 7.299.03 7.53.01 7.764 0 8 0Zm-.571 1.525c-.036.003-.108.036-.137.146l-.289 1.105c-.147.561-.549.967-.998 1.189-.173.086-.34.183-.5.29-.417.278-.97.423-1.529.27l-1.103-.303c-.109-.03-.175.016-.195.045-.22.312-.412.644-.573.99-.014.031-.021.11.059.19l.815.806c.411.406.562.957.53 1.456a4.709 4.709 0 0 0 0 .582c.032.499-.119 1.05-.53 1.456l-.815.806c-.081.08-.073.159-.059.19.162.346.353.677.573.989.02.03.085.076.195.046l1.102-.303c.56-.153 1.113-.008 1.53.27.161.107.328.204.501.29.447.222.85.629.997 1.189l.289 1.105c.029.109.101.143.137.146a6.6 6.6 0 0 0 1.142 0c.036-.003.108-.036.137-.146l.289-1.105c.147-.561.549-.967.998-1.189.173-.086.34-.183.5-.29.417-.278.97-.423 1.529-.27l1.103.303c.109.029.175-.016.195-.045.22-.313.411-.644.573-.99.014-.031.021-.11-.059-.19l-.815-.806c-.411-.406-.562-.957-.53-1.456a4.709 4.709 0 0 0 0-.582c-.032-.499.119-1.05.53-1.456l.815-.806c.081-.08.073-.159.059-.19a6.464 6.464 0 0 0-.573-.989c-.02-.03-.085-.076-.195-.046l-1.102.303c-.56.153-1.113.008-1.53-.27a4.44 4.44 0 0 0-.501-.29c-.447-.222-.85-.629-.997-1.189l-.289-1.105c-.029-.11-.101-.143-.137-.146a6.6 6.6 0 0 0-1.142 0ZM11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM9.5 8a1.5 1.5 0 1 0-3.001.001A1.5 1.5 0 0 0 9.5 8Z';
 
-  const MASK = `url("data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${LAYERS.map((d) => `<path d="${d}"/>`).join('')}</svg>`)}")`;
+  // The marks of files and folders. Two sheets are the "layers" above without the last one, moved down to the middle.
+  const picture = (paths, down = 0) => `url("data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${-down} 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths.map((d) => `<path d="${d}"/>`).join('')}</svg>`)}")`;
+  const ONE = picture(LAYERS.slice(0, 2), 2.5);
+  const ONE_PLUS = picture([LAYERS[0], 'M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l.6-.27', 'M16 16.5h6', 'M19 13.5v6'], 2);
 
+  // Colors, corners, letters and heights come from GitHub's theme variables, so that they change together with the site. The number is only for when one is missing.
   const STYLE = `
     /* These need no script: GitHub's own markup says when a notice or a comparison is about a layer. */
     :root:not([data-gitlayer-off~="notices"]) :is([data-component="Flash"], [data-component="Banner"], .flash):has(a[href*="/tree/${PREFIX}"]) { display: none !important; }
     :root:not([data-gitlayer-off~="compare"]) body:has(${SELECTOR}[aria-label^="${PREFIX}"]) [class*="BranchInfoBarContainer"] { display: none !important; }
     [data-gitlayer-hidden] { display: none !important; }
 
-    /* The icon that stands for a layer: before its name, or after a file that comes from it. */
-    .gitlayer-mark, [data-gitlayer-name]::before,
-    table[data-gitlayer-over] tr.react-directory-row:not([data-gitlayer]) .react-directory-filename-cell::after,
+    /* The icon that stands for layers: before the name of one, or after a file or folder that has something from them. */
+    [data-gitlayer-mark="one"], [data-gitlayer-name], :root[data-gitlayer-over] { --gitlayer-icon: ${ONE}; }
+    [data-gitlayer-mark="one-plus"] { --gitlayer-icon: ${ONE_PLUS}; }
+    [data-gitlayer-mark="many"] { --gitlayer-icon: ${picture(LAYERS)}; }
+    [data-gitlayer-mark="many-plus"] { --gitlayer-icon: ${picture(LAYERS_PLUS)}; }
+    .gitlayer-mark, [data-gitlayer-name]::before, tr[data-gitlayer-mark] .react-directory-filename-cell::after,
     :root[data-gitlayer-over] body:has(${SELECTOR}[aria-label^="${PREFIX}"]) h1[id*="file-name-id"]::after {
-      content: ""; display: inline-block; flex: none; width: 14px; height: 14px; vertical-align: -2px;
-      background: var(--gitlayer-color, var(--fgColor-muted)); mask: ${MASK} center / contain no-repeat;
+      content: ""; display: inline-block; flex: none; width: 16px; height: 16px; vertical-align: -3px;
+      background: var(--gitlayer-color, var(--fgColor-muted)); mask: var(--gitlayer-icon) center / contain no-repeat;
     }
-    [data-gitlayer-name]::before { margin-right: 6px; background: var(--gitlayer-color, currentColor); }
+    [data-gitlayer-name]::before { margin-right: 6px; }
     button:has([data-gitlayer-name]) .octicon-git-branch { display: none; }
     button:has([data-gitlayer-name]) [data-component="leadingVisual"] { margin: 0; }
     h1[id*="file-name-id"]::after { margin-left: 8px; }
-    .gitlayer-name, table[data-gitlayer-over] .react-directory-filename-cell { display: flex; align-items: center; gap: 6px; }
+    .gitlayer-name, tr[data-gitlayer-mark] .react-directory-filename-cell { display: flex; align-items: center; gap: 6px; }
 
     /* "View file on default branch" leads nowhere when only the layer has the file. */
     :root[data-gitlayer-over] [data-component="ButtonGroup"]:has(${SELECTOR}) > :has(.octicon-chevron-left) { display: none; }
-    :root[data-gitlayer-over] [data-component="ButtonGroup"] ${SELECTOR} { border-radius: 6px; }
+    :root[data-gitlayer-over] [data-component="ButtonGroup"] ${SELECTOR} { border-radius: var(--borderRadius-medium, 6px); }
 
     /* Button and menu. */
     .gitlayer-icon { fill: none; vertical-align: text-bottom; }
     .gitlayer-button[data-shown="true"] svg { color: var(--fgColor-accent); }
-    .gitlayer-square { flex: none; width: 32px; padding: 0; justify-content: center; }
+    .gitlayer-square { flex: none; width: var(--control-medium-size, 32px); padding: 0; justify-content: center; }
     .gitlayer-phone { display: none; color: var(--fgColor-muted); }
     @media (width < 544px) { .gitlayer-phone { display: inline-flex; } }
 
     .gitlayer-menu {
       position: absolute; z-index: 99; box-sizing: border-box; width: 296px; max-width: calc(100vw - 32px);
-      padding: 8px; border-radius: 12px; font-size: 14px; line-height: 20px;
+      padding: 8px; border-radius: var(--borderRadius-large, 12px); font-size: var(--text-body-size-medium, 14px); line-height: 20px;
       color: var(--fgColor-default); background: var(--overlay-bgColor); box-shadow: var(--shadow-floating-small);
     }
-    .gitlayer-menu header { display: flex; align-items: center; min-height: 28px; font-size: 12px; font-weight: 600; }
+    .gitlayer-menu header { display: flex; align-items: center; min-height: var(--control-small-size, 28px); font-weight: 600; }
     .gitlayer-menu header span { flex: 1; min-width: 0; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .gitlayer-menu header button + span { padding-left: 4px; }
     .gitlayer-menu :is(header, li, .gitlayer-command) button {
-      flex: none; display: grid; place-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
+      flex: none; display: grid; place-content: center; width: var(--control-small-size, 28px); height: var(--control-small-size, 28px); padding: 0; border: 0; border-radius: var(--borderRadius-medium, 6px);
       color: var(--fgColor-muted); background: none; cursor: pointer;
     }
-    .gitlayer-menu li button { width: 32px; height: 32px; }
-    .gitlayer-command { display: flex; align-items: center; gap: 4px; margin: 0 8px 8px; }
-    .gitlayer-menu .gitlayer-command input {
-      display: block; flex: 1; min-width: 0; width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--control-borderColor-rest, var(--borderColor-default)); border-radius: 6px;
-      font: 12px/20px var(--fontStack-monospace, monospace); color: var(--fgColor-default); background: var(--bgColor-muted); cursor: text;
+    .gitlayer-menu li button { width: var(--control-medium-size, 32px); height: var(--control-medium-size, 32px); }
+    /* The command to import, like the address in GitHub's own "Code" menu: the box grows with it, and then it breaks into lines. */
+    .gitlayer-menu:has(.gitlayer-command) { width: max-content; min-width: min(400px, 100vw - 32px); max-width: min(560px, 100vw - 32px); }
+    .gitlayer-menu:has(.gitlayer-command) p { box-sizing: border-box; width: 0; min-width: 100%; }
+    .gitlayer-command { display: flex; align-items: flex-start; gap: 8px; margin: 8px; }
+    .gitlayer-command code {
+      flex: 1; min-width: 0; padding: 5px 12px; border: 1px solid var(--control-borderColor-rest, var(--borderColor-default)); border-radius: var(--borderRadius-medium, 6px);
+      font: var(--text-body-size-small, 12px)/20px var(--fontStack-monospace, monospace); background: var(--bgColor-muted); overflow-wrap: anywhere; user-select: all; cursor: text;
     }
+    .gitlayer-menu .gitlayer-command button { width: var(--control-medium-size, 32px); height: var(--control-medium-size, 32px); }
     .gitlayer-command button[data-copied] { color: var(--fgColor-success); }
     .gitlayer-menu header button[aria-pressed="true"] { color: var(--fgColor-accent); }
-    .gitlayer-menu p { margin: 0; padding: 0 8px 8px; font-size: 12px; line-height: 18px; color: var(--fgColor-muted); }
-    .gitlayer-menu footer { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 0; padding: 8px 8px 4px; border-top: 1px solid var(--borderColor-muted); font-size: 12px; color: var(--fgColor-muted); }
+    .gitlayer-menu p { margin: 0; padding: 0 8px 8px; color: var(--fgColor-muted); }
+    .gitlayer-menu footer { display: flex; justify-content: space-between; gap: 8px; margin: 8px -8px 0; padding: 8px 16px 4px; border-top: 1px solid var(--borderColor-muted); font-size: var(--text-body-size-small, 12px); color: var(--fgColor-muted); }
     .gitlayer-menu footer button { padding: 0; border: 0; font: inherit; color: inherit; background: none; cursor: pointer; }
     .gitlayer-menu footer button:hover { color: var(--fgColor-accent); text-decoration: underline; }
     .gitlayer-menu ul { margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow-y: auto; }
-    .gitlayer-menu li { display: flex; min-height: 32px; }
-    .gitlayer-menu label { display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; font-weight: 400; cursor: pointer; }
+    .gitlayer-menu li { display: flex; min-height: var(--control-medium-size, 32px); }
+    .gitlayer-menu label { display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--borderRadius-medium, 6px); font-weight: 400; cursor: pointer; }
     .gitlayer-menu label:not(:only-child) { flex: none; }
     .gitlayer-menu label:only-child { flex: 1; padding-block: 6px; }
     .gitlayer-menu li .gitlayer-mark { margin-right: 8px; }
     .gitlayer-menu li a {
-      flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; color: inherit; text-decoration: none;
+      flex: 1; min-width: 0; padding: 6px 8px; border-radius: var(--borderRadius-medium, 6px); color: inherit; text-decoration: none;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .gitlayer-menu :is(label, li a, li button, header button, .gitlayer-command button):hover { background: var(--control-transparent-bgColor-hover); }
     .gitlayer-menu input {
       appearance: none; flex: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0; cursor: pointer;
-      border: 1px solid var(--control-borderColor-emphasis); border-radius: 3px; background: var(--bgColor-default);
+      border: 1px solid var(--control-borderColor-emphasis); border-radius: var(--borderRadius-small, 3px); background: var(--bgColor-default);
     }
     .gitlayer-menu input:checked { border-color: var(--control-checked-borderColor-rest); background: var(--control-checked-bgColor-rest); }
     .gitlayer-menu input:checked::before {
@@ -140,16 +158,16 @@
     /* File tree with the branch and its layers together. Same measures as GitHub's. */
     .gitlayer-tree { margin: 0; padding: 0; list-style: none; }
     .gitlayer-item {
-      position: relative; display: flex; height: 32px; padding-left: calc((var(--level) - 1) * 8px);
-      border-radius: 6px; font-size: 14px; cursor: pointer;
+      position: relative; display: flex; height: var(--control-medium-size, 32px); padding-left: calc((var(--level) - 1) * 8px);
+      border-radius: var(--borderRadius-medium, 6px); font-size: var(--text-body-size-medium, 14px); cursor: pointer;
     }
-    .gitlayer-item:not([aria-current]) { content-visibility: auto; contain-intrinsic-size: auto 32px; }
+    .gitlayer-item:not([aria-current]) { content-visibility: auto; contain-intrinsic-size: auto var(--control-medium-size, 32px); }
     .gitlayer-item:hover { background: var(--control-transparent-bgColor-hover); }
     .gitlayer-item[aria-current] { background: var(--control-transparent-bgColor-selected); }
     .gitlayer-item[aria-current]::after {
-      content: ""; position: absolute; left: -8px; top: 4px; width: 4px; height: 24px; border-radius: 6px; background: var(--borderColor-accent-emphasis);
+      content: ""; position: absolute; left: -8px; top: 4px; width: 4px; height: 24px; border-radius: var(--borderRadius-medium, 6px); background: var(--borderColor-accent-emphasis);
     }
-    .gitlayer-toggle { flex: none; display: grid; place-content: center; width: 16px; border-radius: 6px 0 0 6px; color: var(--fgColor-muted); }
+    .gitlayer-toggle { flex: none; display: grid; place-content: center; width: 16px; border-radius: var(--borderRadius-medium, 6px) 0 0 var(--borderRadius-medium, 6px); color: var(--fgColor-muted); }
     .gitlayer-toggle:not(:empty):hover { background: var(--control-transparent-bgColor-hover); }
     [aria-expanded="true"] > .gitlayer-toggle svg { transform: rotate(90deg); }
     .gitlayer-entry { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px; color: inherit !important; text-decoration: none !important; }
@@ -162,13 +180,13 @@
     @media (width <= 768px) { tr.truncate-for-mobile ~ tr[data-gitlayer] { display: none; } }
 
     @media (pointer: coarse) {
-      .gitlayer-menu li { min-height: 44px; }
+      .gitlayer-menu li { min-height: var(--control-minTarget-coarse, 44px); }
       .gitlayer-menu li a { padding-block: 12px; }
       .gitlayer-menu label { padding-inline: 14px; }
-      .gitlayer-menu :is(header, li, .gitlayer-command) button { width: 44px; height: 44px; }
-      .gitlayer-menu .gitlayer-command input { height: 44px; font-size: 16px; }
-      .gitlayer-menu footer button { min-height: 44px; }
-      .gitlayer-item { height: 44px; }
+      .gitlayer-menu :is(header, li, .gitlayer-command) button { width: var(--control-minTarget-coarse, 44px); height: var(--control-minTarget-coarse, 44px); }
+      .gitlayer-command code { padding-block: 11px; }
+      .gitlayer-menu footer button { min-height: var(--control-minTarget-coarse, 44px); }
+      .gitlayer-item { height: var(--control-minTarget-coarse, 44px); }
       .gitlayer-item[aria-current]::after { top: 10px; }
     }
   `;
@@ -203,22 +221,39 @@
   const decode = (path) => { try { return decodeURIComponent(path); } catch { return path; } };
   const isLayer = (ref) => ref.startsWith(PREFIX);
   const label = (layer) => layer.slice(PREFIX.length);
-  const mark = (layer, layers) => element('span', { class: 'gitlayer-mark', title: layer, style: `--gitlayer-color: ${colorOf(layer, layers)}` });
   const makeTime = (date) => element('relative-time', { datetime: date, tense: 'past' }, new Date(date).toLocaleDateString('en-US'));
   const layersPage = (repo) => `/${repo}/branches/all?query=${encodeURIComponent(PREFIX)}`;
 
   const COLORS = CSS.supports('color', 'oklch(from red l c h)');
 
+  const GRAY = 'var(--fgColor-muted)';
+
   /**
-   * Each layer has a color of its own, from its place in the list: orange, blue, green, pink and so on, without an end.
-   * The golden angle keeps the next one far from all the others. The lightness is the one of the theme's own text, so it fits every theme.
+   * The color of a layer comes from its name alone, so it is the same in every page and repository. There are twelve, and two names may share one.
+   * The first number was chosen to keep the most common names apart. The lightness is the one of the theme's own text, so it fits every theme.
    */
-  function colorOf(layer, layers) {
-    const index = layers.indexOf(layer);
-    if (!COLORS || index < 0) return 'var(--fgColor-muted)';
-    const hue = (((55 - index * 137.508) % 360) + 360) % 360;
-    const tone = [0.07, 0.17, -0.03][Math.floor(index / 8) % 3]; // after eight layers the hues get closer, and the tone tells them apart
-    return `oklch(from var(--fgColor-muted) calc(l + ${tone}) 0.13 ${hue.toFixed(1)})`;
+  function colorOf(layer) {
+    if (!COLORS) return GRAY;
+    let sum = 290081;
+    for (const byte of new TextEncoder().encode(label(layer))) sum = Math.imul(sum ^ byte, 16777619);
+    sum ^= sum >>> 15;
+    return `oklch(from var(--fgColor-muted) calc(l + 0.07) 0.13 ${((sum >>> 0) % 12) * 30 + 25})`;
+  }
+
+  /**
+   * The mark of a file or folder, from the branches that have something in it: two sheets in the color of its layer, or three gray ones for more layers.
+   * The plus says that the branch itself has files there too. Nothing when no layer has.
+   */
+  function describe(owners) {
+    const layers = owners.filter(isLayer);
+    if (!layers.length) return null;
+    const many = layers.length > 1;
+    return { kind: (many ? 'many' : 'one') + (layers.length < owners.length ? '-plus' : ''), color: many ? GRAY : colorOf(layers[0]), title: owners.join(', ') };
+  }
+
+  function mark(owners) {
+    const { kind, color, title } = describe(owners);
+    return element('span', { class: 'gitlayer-mark', 'data-gitlayer-mark': kind, title, style: `--gitlayer-color: ${color}` });
   }
 
   function setColor(node, color) {
@@ -367,38 +402,39 @@
   const linkTo = (page, ref, path, folder) =>
     `/${page.repo}/${folder ? 'tree' : 'blob'}/${encode(path ? `${ref}/${path}` : ref)}${isLayer(ref) && page.base ? `?${OVER}=${encodeURIComponent(page.base)}` : ''}`;
 
-  let joined = { key: '', find: null, root: null };
+  let joined = { key: '' };
 
-  /** The branch and its shown layers as one tree. Undefined while loading, null when it cannot be read. */
+  /** The branch and its shown layers as one tree, with what is known so far: `loading` when something is missing, `whole` when it has the branch. */
   function joinFiles(page) {
     const sources = [page.base, ...page.shown];
     const trees = sources.map((ref) => readFiles(page.repo, ref));
-    if (trees[0] === null) return null;
-    if (trees.includes(undefined)) return undefined;
+    const known = { loading: trees.includes(undefined), whole: Boolean(trees[0]) };
     const key = JSON.stringify([page.repo, sources, trees.map((tree) => tree?.oid)]);
-    if (joined.key === key) return joined;
+    if (joined.key === key) return Object.assign(joined, known);
 
-    const root = { path: '', layer: null, folder: true, children: new Map() };
+    const root = { path: '', layer: null, folder: true, owners: [], children: new Map() };
     trees.forEach((tree, index) => {
-      const layer = index ? sources[index] : null;
+      const owner = sources[index];
       for (const path of tree?.paths ?? []) {
-        let parent = root;
+        const way = [root];
         const names = path.split('/');
         for (let depth = 0; depth < names.length; depth += 1) {
           const folder = depth < names.length - 1;
-          let node = parent.children.get(names[depth]);
-          if (!node) {
-            node = { name: names[depth], path: names.slice(0, depth + 1).join('/'), layer, folder, key: sortKey(names[depth], folder), children: folder ? new Map() : null };
-            parent.children.set(names[depth], node);
-          }
+          const { children } = way[depth];
+          let node = children.get(names[depth]);
           // The first source keeps the path, also when one has a file where another has a folder.
-          if (!folder || !node.folder) break;
-          parent = node;
+          if (node && !(folder && node.folder)) break;
+          if (!node) {
+            node = { name: names[depth], path: names.slice(0, depth + 1).join('/'), layer: index ? owner : null, folder, key: sortKey(names[depth], folder), owners: [], children: folder ? new Map() : null };
+            children.set(names[depth], node);
+          }
+          way.push(node);
+          if (!folder) for (const { owners } of way) if (owners.at(-1) !== owner) owners.push(owner);
         }
       }
     });
     const find = (path) => (path ? path.split('/').reduce((node, name) => node?.children?.get(name), root) : root);
-    joined = { key, root, find };
+    joined = { key, root, find, ...known };
     return joined;
   }
 
@@ -461,7 +497,7 @@
     if (match?.[1] !== page.repo) return null;
     const { ref, path } = resolve(match[3], page.branches);
     if (ref !== page.ref) return null;
-    const node = joinFiles(page)?.find(path);
+    const node = joinFiles(page).find(path);
     return linkTo(page, node ? node.layer ?? page.base : ref, path, match[2] === 'tree') + link.hash;
   }
 
@@ -486,8 +522,6 @@
 
   /** "layer/ia" becomes the layers icon and "ia" wherever GitHub names a branch. */
   function drawNames(page) {
-    // The Branches pages show no files.
-    const layersHere = () => page?.layers ?? readBranches(location.pathname.split('/').slice(1, 3).join('/'))?.layers ?? [];
     const places = `.ref-selector-button-text-container, :is([role="menuitemradio"], [role="option"]) [class*="HighlightedText"], [class*="prc-BranchName-BranchName"]`;
     for (let node of document.querySelectorAll(places)) {
       const selector = node.closest(SELECTOR);
@@ -502,7 +536,7 @@
         });
       }
       if (node.hasAttribute('data-gitlayer-name') !== Boolean(named)) node.toggleAttribute('data-gitlayer-name', Boolean(named));
-      if (named) setColor(node, colorOf(named, layersHere()));
+      if (named) setColor(node, colorOf(named));
     }
   }
 
@@ -615,7 +649,7 @@
 
   /** Shows the list of layers, the settings, or how to import: a layer, by its name, or all of them. */
   function fillMenu(page, view) {
-    const go = (next) => () => { fillMenu(page, next); (menu.box.querySelector('.gitlayer-command input') ?? menu.box.querySelector('header button')).focus({ preventScroll: true }); };
+    const go = (next) => () => { fillMenu(page, next); (menu.box.querySelector('.gitlayer-command button') ?? menu.box.querySelector('header button')).focus({ preventScroll: true }); };
     const settings = view === 'settings';
     const listed = view === 'layers' || settings;
     const title = settings ? 'GitLayer settings' : listed ? 'Layers' : view === 'all' ? 'Import all layers' : `Import ${label(view)}`;
@@ -639,11 +673,10 @@
 
   function importPanel(page, view) {
     const command = `git layer import ${location.origin}/${page.repo} ${view === 'all' ? '--all' : label(view)}`;
-    const field = element('input', { type: 'text', readonly: true, value: command, 'aria-label': 'Command', spellcheck: 'false' });
-    field.addEventListener('focus', () => field.select());
+    const field = element('code', {}, command);
     let timer = 0;
     const copy = iconButton('Copy', COPY, async () => {
-      try { await navigator.clipboard.writeText(command); } catch { field.select(); document.execCommand('copy'); }
+      try { await navigator.clipboard.writeText(command); } catch { getSelection().selectAllChildren(field); document.execCommand('copy'); }
       copy.replaceChildren(svg(CHECK, 16));
       for (const name of ['aria-label', 'title']) copy.setAttribute(name, 'Copied');
       copy.dataset.copied = '';
@@ -655,8 +688,8 @@
       }, 2000);
     });
     return [
-      element('p', {}, `Run this in your project, to have ${view === 'all' ? 'these layers' : 'this layer'} there too. Only the files come, without the history.`),
       element('div', { class: 'gitlayer-command' }, field, copy),
+      element('p', {}, `Run this in your project, to have ${view === 'all' ? 'these layers' : 'this layer'} there too. Only the files come, without the history.`),
       element('footer', {}, element('a', { href: 'https://github.com/rabrunos/GitLayer#install', class: 'Link--secondary' }, 'Needs GitLayer'),
         ...(page.base === null ? [element('a', { href: layersPage(page.repo), class: 'Link--secondary' }, 'All layers')] : [])),
     ];
@@ -671,7 +704,7 @@
         // The open file goes away with its layer.
         if (!checked && page.ref === layer) visit(linkTo(page, page.base, '', true));
       }, { 'aria-label': `Show files from ${label(layer)}` });
-      const link = element('a', { href: `/${page.repo}/tree/${encode(layer)}`, title: layer, 'data-gitlayer-link': true }, mark(layer, page.layers), label(layer));
+      const link = element('a', { href: `/${page.repo}/tree/${encode(layer)}`, title: layer, 'data-gitlayer-link': true }, mark([layer]), label(layer));
       list.append(element('li', {}, element('label', {}, check), link, ...(isPlain(layer) ? [iconButton(`Import ${label(layer)}`, IMPORT, go(layer))] : [])));
     }
     const all = element('button', { type: 'button' }, 'Import all');
@@ -708,37 +741,25 @@
 
   // ---------- file list ----------
 
-  /** Entries of the current folder that exist in the shown layers and not in the list already. Undefined while loading. */
-  function layerEntries(page, taken) {
-    const entries = new Map();
-    const inside = page.path ? `${page.path}/` : '';
-    for (const layer of page.shown) {
-      if (layer === page.ref) continue;
-      const files = readFiles(page.repo, layer);
-      if (files === undefined) return undefined;
-      const found = new Map();
-      for (const path of files?.paths ?? []) {
-        if (!path.startsWith(inside)) continue;
-        const [name, ...rest] = path.slice(inside.length).split('/');
-        if (!taken.has(name) && !entries.has(name)) found.set(name, { name, layer, folder: rest.length > 0 });
-      }
-      if (!found.size) continue;
-      const commits = load(`/${page.repo}/tree-commit-info/${encode(inside ? `${layer}/${page.path}` : layer)}`)?.entries;
-      for (const [name, entry] of found) entries.set(name, { ...entry, commit: commits?.[name] });
-    }
-    return [...entries.values()];
+  /** What the shown layers add to the current folder, when the list does not have it already. Undefined while loading. */
+  function layerEntries(page, here, taken) {
+    if (page.shown.some((layer) => layer !== page.ref && readFiles(page.repo, layer) === undefined)) return undefined;
+    return [...here?.children?.values() ?? []].filter(({ name, layer }) => layer && layer !== page.ref && !taken.has(name)).map(({ name, layer, folder, owners }) => {
+      const commits = load(`/${page.repo}/tree-commit-info/${encode(page.path ? `${layer}/${page.path}` : layer)}`)?.entries;
+      return { name, layer, folder, owners, commit: commits?.[name] };
+    });
   }
 
-  function makeRow(page, { name, layer, folder, commit }) {
+  function makeRow(page, { name, layer, folder, owners, commit }) {
     const nameCell = (className, span) => {
       const link = element('a', {
-        class: 'Link--primary', title: name, 'aria-label': `${name}, (${folder ? 'Directory' : 'File'}), from ${layer}`,
+        class: 'Link--primary', title: name, 'aria-label': `${name}, (${folder ? 'Directory' : 'File'}), from ${owners.join(', ')}`,
         href: linkTo(page, layer, page.path ? `${page.path}/${name}` : name, folder), 'data-gitlayer-link': true,
       }, name);
       return element('td', { class: className, colspan: span }, element('div', { class: 'react-directory-filename-column' },
         folder ? svg(FOLDER, 16, 'octicon-file-directory-fill icon-directory') : svg(FILE, 16, 'octicon-file color-fg-muted'),
         element('div', { class: 'overflow-hidden' }, element('div', { class: 'react-directory-filename-cell gitlayer-name' },
-          element('div', { class: 'react-directory-truncate' }, link), mark(layer, page.layers)))));
+          element('div', { class: 'react-directory-truncate' }, link), mark(owners)))));
     };
     const message = element('div', { class: 'react-directory-commit-message' });
     const age = element('div', { class: 'react-directory-commit-age' });
@@ -752,6 +773,13 @@
       element('td', { class: 'react-directory-row-commit-cell' }, element('div', {}, message)), element('td', {}, age));
   }
 
+  /** The mark of a row that GitHub made. It is only attributes, drawn by the style, so that GitHub can keep working with the row. */
+  function markRow(row, made) {
+    if (row.dataset.gitlayerMark !== made?.kind) { if (made) row.dataset.gitlayerMark = made.kind; else delete row.dataset.gitlayerMark; }
+    if (made) setColor(row, made.color); else row.style.removeProperty('--gitlayer-color');
+    for (const cell of row.querySelectorAll('.react-directory-filename-cell')) if (cell.title !== (made?.title ?? '')) cell.title = made?.title ?? '';
+  }
+
   let drawnRows = '';
 
   function drawTable(page) {
@@ -759,17 +787,23 @@
     const body = table?.tBodies[0];
     const old = [...document.querySelectorAll('tr[data-gitlayer]')];
     const clear = () => { drawnRows = ''; for (const row of old) row.remove(); };
-    const over = Boolean(page?.base && page.base !== page.ref);
-    if (table && table.hasAttribute('data-gitlayer-over') !== over) table.toggleAttribute('data-gitlayer-over', over);
-    if (!body || !page.shown.length) { clear(); return; }
+    if (!body || !page.shown.length) {
+      clear();
+      for (const row of document.querySelectorAll('tr[data-gitlayer-mark]')) markRow(row, null);
+      return;
+    }
 
+    const here = joinFiles(page).find(page.path);
     const own = [...body.querySelectorAll('tr.react-directory-row:not([data-gitlayer])')].map((row) => {
       // GitHub joins folders that hold a single folder ("a/b/c"); only the first name belongs to this list.
       const name = row.querySelector('a.Link--primary')?.textContent.trim().split('/')[0] ?? '';
-      return { row, name, key: sortKey(name, Boolean(row.querySelector('.icon-directory'))) };
+      const folder = Boolean(row.querySelector('.icon-directory'));
+      const inside = folder ? here?.children?.get(name)?.owners ?? [] : [];
+      markRow(row, describe([page.ref, ...inside.filter((ref) => ref !== page.ref)]));
+      return { row, name, key: sortKey(name, folder) };
     });
-    const entries = layerEntries(page, new Set(own.map(({ name }) => name)));
-    const state = JSON.stringify([page.repo, page.ref, page.path, page.base, own.map(({ key }) => key), entries, page.layers]);
+    const entries = layerEntries(page, here, new Set(own.map(({ name }) => name)));
+    const state = JSON.stringify([page.repo, page.ref, page.path, page.base, own.map(({ key }) => key), entries]);
     // GitHub may have drawn the list again without these rows, or left them behind in another one.
     if (state === drawnRows && old.length === entries?.length && old.every((row) => row.parentElement === body)) return;
     clear();
@@ -795,8 +829,8 @@
     let list = nav?.querySelector('.gitlayer-tree');
     // Also where there is no tree, so that it is ready when the first file or folder is opened.
     const files = page?.shown.length ? joinFiles(page) : null;
-    if (!nav || (files === undefined && list)) return;
-    if (!files) { list?.remove(); hide('tree', []); return; }
+    if (!nav || (files?.loading && list)) return;
+    if (!files?.whole || files.loading) { list?.remove(); hide('tree', []); return; }
 
     if (tree?.repo !== page.repo) tree = { repo: page.repo, open: new Set(session.get(`open:${page.repo}`) ?? []), active: null, state: '', top: 0 };
     let created = false;
@@ -817,7 +851,7 @@
       for (let depth = folder ? names.length : names.length - 1; depth > 0; depth -= 1) tree.open.add(names.slice(0, depth).join('/'));
       tree.active = active;
     }
-    const state = JSON.stringify([files.key, active, [...tree.open], page.layers]);
+    const state = JSON.stringify([files.key, active, [...tree.open]]);
     if (created || state !== tree.state) {
       const focused = list.contains(document.activeElement) ? document.activeElement.dataset.path : null;
       const items = [];
@@ -840,14 +874,15 @@
 
   function makeItem(page, node, level, current) {
     const open = node.folder && tree.open.has(node.path);
+    const layered = node.owners.some(isLayer);
     return element('li', {
       class: 'gitlayer-item', role: 'treeitem', tabindex: '-1', style: `--level: ${level}`, 'data-path': node.path, 'aria-level': level,
       'aria-expanded': node.folder ? String(open) : null, 'aria-current': current ? 'true' : null,
     },
     element('span', { class: 'gitlayer-toggle' }, ...(node.folder ? [svg(CHEVRON, 12)] : [])),
-    element('a', { class: 'gitlayer-entry', tabindex: '-1', 'data-gitlayer-link': true, title: node.layer ? `${node.name} (${node.layer})` : node.name, href: linkTo(page, node.layer ?? page.base, node.path, node.folder) },
+    element('a', { class: 'gitlayer-entry', tabindex: '-1', 'data-gitlayer-link': true, title: layered ? `${node.name} (${node.owners.join(', ')})` : node.name, href: linkTo(page, node.layer ?? page.base, node.path, node.folder) },
       node.folder ? svg(open ? FOLDER_OPEN : FOLDER, 16, 'icon-directory') : svg(FILE, 16),
-      element('span', {}, node.name), ...(node.layer ? [mark(node.layer, page.layers)] : [])));
+      element('span', {}, node.name), ...(layered ? [mark(node.owners)] : [])));
   }
 
   function scroller(node) {
@@ -1057,7 +1092,7 @@
     try { stayOver(); page = readPage(); if (!page) prepare(); } catch (error) { console.debug('GitLayer:', error); }
     const over = Boolean(page?.base && page.base !== page.ref);
     if (root.hasAttribute('data-gitlayer-over') !== over) root.toggleAttribute('data-gitlayer-over', over);
-    if (over) setColor(root, colorOf(page.ref, page.layers)); // the open file or folder is of this layer
+    if (over) setColor(root, colorOf(page.ref)); // the open file is of this layer
     if (menu && menu.address !== location.href) closeMenu();
     // One part that no longer fits GitHub's page must not stop the others.
     for (const part of [drawButtons, drawCount, drawReadme, drawTable, drawTree, drawBranches, drawNames, placeMenu]) {

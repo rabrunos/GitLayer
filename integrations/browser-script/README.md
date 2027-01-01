@@ -18,9 +18,10 @@ The manager updates the script by itself from the same address. To update right 
 
 - **Pull request notices:** "had recent pushes / Compare & pull request" goes away when the branch is a layer. It stays for the other branches.
 - **Names:** `layer/ai` appears as the layers icon and `ai`, in the branch menu and in the lists.
-- **Layers button:** between Branches and Tags. Check a layer in it and its files appear together with the branch's, marked with the layers icon, in the file list and in the tree at the side. Only what you see changes. Clicking a name opens the layer by itself.
+- **Layers button:** between Branches and Tags. Check a layer in it and its files appear together with the branch's, marked with an icon, in the file list and in the tree at the side. Only what you see changes. Clicking a name opens the layer by itself.
 - **Import:** the button next to each layer in that menu, and **Import all**, give the command that brings those files to a project of yours, ready to copy. You run it in the terminal, with [GitLayer](../../README.md#install) 0.2.0 or newer.
-- **Colors:** each layer has one of its own, the same everywhere on the site, so you see at a glance which files come from which layer. There is nothing to configure.
+- **Icons:** two sheets mean one layer, in its color. Three gray sheets mean more than one. A `+` means that the branch has files of its own there too. Hold the mouse over the icon to see the names.
+- **Colors:** the color of a layer comes from its name, so `ai` is the same in every repository. There are twelve, so two names may share one. There is nothing to configure.
 - **Files of a layer:** open like any other file, with the branch and its layers still around them. The branch stays selected until you choose another one.
 - **A layer's own page:** the "commits ahead/behind" comparison, "Contribute" and the "Add a README" invitation go away. The Layers button shows how to import that layer.
 - **Branches:** layers have a section of their own, with the same columns and buttons as the others, and an entry in the side menu. They no longer count as branches.
@@ -36,7 +37,6 @@ The settings and the layers you checked are kept by the browser, in the site's o
 ## Limits
 
 - When the branch already has a file with the same path, the branch's file is the one shown, as in `git layer on`. Between layers, the one checked first wins.
-- A folder that exists in both the branch and the layer has no icon; the layer's files are marked inside it.
 - "Go to file" still searches only the branch.
 - GitHub changes its site without notice. If a part is not found, that part stops appearing and the rest of the page stays normal.
 - GitHub only. There is no GitLab support yet.
