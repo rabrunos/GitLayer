@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, delimiter, join, resolve } from 'node:path';
+import { basename, dirname, delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,6 +15,14 @@ const [, major, minor] = /(\d+)\.(\d+)/.exec(spawnSync(gitExe, ['version'], { en
 export const before = (wanted: number): string | false => Number(major) === 2 && Number(minor) < wanted && `needs Git 2.${wanted}`;
 /** The first Git that reads hooks from its configuration. Without it, GitLayer only knows of a switch in its next command. */
 export const hooks = 54;
+
+/** The disk of the tests does not tell `a` from `A`, as on Windows. */
+export const oneCase = ((): boolean => {
+  const folder = mkdtempSync(join(tmpdir(), 'gitlayer-case-'));
+  const same = existsSync(join(dirname(folder), basename(folder).toUpperCase()));
+  rmSync(folder, { recursive: true });
+  return same;
+})();
 
 /** The answer of `git layer status --json`. */
 export interface GitLayerStatus { layers: LayerStatus[] }
@@ -127,7 +135,7 @@ export function fixture(): Fixture {
   git(['init', '-b', 'main']);
   for (const [key, value] of Object.entries({
     'user.name': 'GitLayer Lab', 'user.email': 'lab@example.invalid',
-    'core.autocrlf': 'false', 'core.filemode': 'false',
+    'core.autocrlf': 'false', ...process.platform === 'win32' ? { 'core.filemode': 'false' } : {},
     'core.hooksPath': join(home, 'hooks'), 'credential.helper': '', 'commit.gpgsign': 'false',
   })) git(['config', '--local', key, value]);
   write('app/base.txt', 'application baseline\n');

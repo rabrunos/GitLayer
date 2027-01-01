@@ -64,6 +64,20 @@ test('a missing GitLayer does not disturb the switch', () => inRepo(f => {
   assert.equal(f.git(['config', '--local', 'hook.gitlayer.command']).trimEnd(), command);
 }));
 
+test('a switch to a branch and back is noticed also when another one was in the same second', () => inRepo(f => {
+  f.env.GIT_COMMITTER_DATE = '1700000000 +0000';
+  old(f, { 'AGENTS.md': 'old\n' });
+  seed(f, 'ai', { 'AGENTS.md': 'layer\n' });
+  // As in a Git that does not call GitLayer after a switch.
+  f.git(['config', '--local', 'hook.gitlayer.enabled', 'false']);
+  for (const time of ['first', 'second']) {
+    f.git(['switch', 'old']);
+    f.git(['switch', 'main']);
+    f.layer(['on', 'ai']);
+    assert.deepEqual([f.read('AGENTS.md'), state(f, 'ai').modified], ['layer\n', []], time);
+  }
+}));
+
 test('a file added to the branch by mistake is explained, and goes back to the layer', () => inRepo(f => {
   seed(f, 'ai', { 'AGENTS.md': 'layer\n', 'b.md': 'b\n' });
   f.git(['add', '-f', 'AGENTS.md']);

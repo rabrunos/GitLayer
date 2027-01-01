@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { inRepo, paths, seed, state, type Fixture } from './helpers.ts';
+import { inRepo, oneCase, paths, seed, state, type Fixture } from './helpers.ts';
 
 const hidden = (f: Fixture, name: string): Record<string, string | null> => Object.fromEntries(state(f, name).hidden.map(item => [item.path, item.by]));
 const commitMain = (f: Fixture, files: Record<string, string>, message = 'Main files'): void => {
@@ -82,7 +82,7 @@ test('file and folder conflicts, and names that differ only in case, respect the
   f.write('loose', 'user file\n');
   f.layer(['on', 'ai']);
   const expected: Record<string, string> = { 'tools/run.md': 'main', 'docs': 'main', 'loose/x.md': 'untracked file' };
-  if (process.platform === 'win32' || process.platform === 'darwin') expected['readme.md'] = 'main';
+  if (oneCase) expected['readme.md'] = 'main';
   assert.deepEqual(hidden(f, 'ai'), expected);
   assert.equal(f.read('ok.md'), 'ok\n');
   assert.equal(f.read('tools'), 'tools file from main\n');

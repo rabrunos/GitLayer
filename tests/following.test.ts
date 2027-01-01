@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type AddressInfo } from 'node:net';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { before, elsewhere, fixture, inRepo, otherRepository, seed, snapshot, state, stopAfter, unchangedMain, type Fixture } from './helpers.ts';
@@ -480,7 +480,8 @@ test('the text of another person does not control the terminal or the computer',
 
 test('check gives up on an address that never answers', async () => {
   const f = fixture();
-  const silent = createServer(() => {});
+  const open = new Set<Socket>();
+  const silent = createServer(socket => { open.add(socket.on('error', () => {}).on('close', () => open.delete(socket))); });
   await new Promise<void>(ready => silent.listen(0, '127.0.0.1', ready));
   try {
     const other = project(f, { ai: { '.gitlayer': about('1.0.0'), 'a.md': 'one\n' } });
@@ -493,6 +494,9 @@ test('check gives up on an address that never answers', async () => {
     const { layers } = JSON.parse(f.layer(['check', '--json'])) as { layers: Checked[] };
     assert.equal(layers.find(layer => layer.name === 'slow')?.error, 'There was no answer in 20 seconds.');
     assert.notEqual(layers.find(layer => layer.name === 'ai')?.update, null);
+    // The program that was waiting ended too.
+    for (let i = 0; open.size && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(open.size, 0);
   } finally { silent.close(); }
   f.cleanup();
 });

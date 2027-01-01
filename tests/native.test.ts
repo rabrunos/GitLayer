@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { inRepo, paths, seed, snapshot, state, unchangedMain, type Fixture, type GitLayerStatus, type LayerStatus } from './helpers.ts';
@@ -28,6 +28,7 @@ test('commit is Git\'s own: hooks can refuse, and native options work', () => in
   const before = snapshot(f);
   const hook = '../home/hooks/pre-commit';
   f.write(hook, '#!/bin/sh\ngit rev-parse --abbrev-ref HEAD >&2\nexit 1\n');
+  chmodSync(join(f.root, hook), 0o755);
   f.write('a.md', '2\n');
   f.layer(['add', 'ai', '.']);
   const refused = f.layer(['commit', 'ai', '-m', 'refused'], { ok: false });
