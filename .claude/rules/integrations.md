@@ -7,7 +7,7 @@ paths:
 
 They show layers outside the terminal. They never repeat a rule of GitLayer: they ask it.
 
-The color of a layer comes only from its name, and must be the same in every integration that shows it. `colorOf` in the browser script has the calculation: changing it changes the colors everyone already knows.
+The color of a layer is generated from its name, without its capitals, and compared with the other layers of the repository. There is no list of colors, and no name has a color reserved. It must be the same in every integration that shows it: `paint` in the browser script has the calculation, and changing it changes the colors people already know.
 
 ## Browser script
 
