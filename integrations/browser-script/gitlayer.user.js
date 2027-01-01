@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GitLayer for GitHub
 // @namespace    https://github.com/rabrunos/GitLayer
-// @version      0.5.0
+// @version      0.6.0
 // @description  Shows GitLayer layers on GitHub. View only: it never creates, changes, commits or deletes anything.
 // @author       rabrunos
 // @homepageURL  https://github.com/rabrunos/GitLayer
@@ -228,31 +228,72 @@
 
   const GRAY = 'var(--fgColor-muted)';
 
+  const CHROMA = 0.13;
+  const CLOSE = 0.08; // two colors nearer than this look alike in a small icon: about 36 degrees of hue, or a light and a dark tone of the same one
+
+  /** A number from 0 to 1, always the same for a text and very different for a similar one. */
+  function numberFrom(text) {
+    let sum = 2166136261;
+    for (const byte of new TextEncoder().encode(text)) sum = Math.imul(sum ^ byte, 16777619);
+    sum = Math.imul(sum ^ (sum >>> 16), 2246822507);
+    sum = Math.imul(sum ^ (sum >>> 13), 3266489909);
+    return ((sum ^ (sum >>> 16)) >>> 0) / 2 ** 32;
+  }
+
+  /** A name has as many colors as needed, one for each turn. The tone is added to the lightness of the theme's own text, so it fits every theme. */
+  const generate = (name, turn) => ({ hue: numberFrom(`hue ${turn} ${name}`) * 360, tone: numberFrom(`tone ${turn} ${name}`) * 0.22 - 0.08 });
+  const distance = (one, other) => Math.hypot((one.tone - other.tone) * 0.6, 2 * CHROMA * Math.sin((one.hue - other.hue) * Math.PI / 360));
+
   /**
-   * The color of a layer comes from its name alone, so it is the same in every page and repository. There are twelve, and two names may share one.
-   * The first number was chosen to keep the most common names apart. The lightness is the one of the theme's own text, so it fits every theme.
+   * The colors of all the layers of a repository. There is no list to choose from: each one is generated from the name, whatever its capitals.
+   * A name by itself cannot promise that two colors are easy to tell apart. So they are compared, and a layer too close to another takes the next
+   * color of its own name. The same names always give the same colors, in any order.
    */
-  function colorOf(layer) {
-    if (!COLORS) return GRAY;
-    let sum = 290081;
-    for (const byte of new TextEncoder().encode(label(layer))) sum = Math.imul(sum ^ byte, 16777619);
-    sum ^= sum >>> 15;
-    return `oklch(from var(--fgColor-muted) calc(l + 0.07) 0.13 ${((sum >>> 0) % 12) * 30 + 25})`;
+  function paint(layers) {
+    const names = layers.map((layer) => ({ layer, key: label(layer).toLowerCase() })).sort(byKey);
+    const colors = new Map();
+    const room = (color) => Math.min(...[...colors.values()].map((other) => distance(color, other)));
+    const late = names.filter(({ layer, key }) => {
+      const first = generate(key, 0);
+      if (room(first) < CLOSE) return true;
+      colors.set(layer, first);
+      return false;
+    });
+    for (const { layer, key } of late) {
+      let best = { space: -1 };
+      // With very many layers nothing may be far enough from all the others: then the farthest of a hundred.
+      for (let turn = 1; turn <= 100 && best.space < CLOSE; turn += 1) {
+        const color = generate(key, turn);
+        const space = room(color);
+        if (space > best.space) best = { color, space };
+      }
+      colors.set(layer, best.color);
+    }
+    return colors;
+  }
+
+  let painted = { key: '', colors: new Map() };
+
+  function colorOf(layer, layers) {
+    const key = layers.join('\n');
+    if (painted.key !== key) painted = { key, colors: paint(layers) };
+    const color = COLORS && painted.colors.get(layer);
+    return color ? `oklch(from var(--fgColor-muted) calc(l + ${color.tone.toFixed(3)}) ${CHROMA} ${color.hue.toFixed(1)})` : GRAY;
   }
 
   /**
    * The mark of a file or folder, from the branches that have something in it: two sheets in the color of its layer, or three gray ones for more layers.
    * The plus says that the branch itself has files there too. Nothing when no layer has.
    */
-  function describe(owners) {
-    const layers = owners.filter(isLayer);
-    if (!layers.length) return null;
-    const many = layers.length > 1;
-    return { kind: (many ? 'many' : 'one') + (layers.length < owners.length ? '-plus' : ''), color: many ? GRAY : colorOf(layers[0]), title: owners.join(', ') };
+  function describe(owners, layers) {
+    const found = owners.filter(isLayer);
+    if (!found.length) return null;
+    const many = found.length > 1;
+    return { kind: (many ? 'many' : 'one') + (found.length < owners.length ? '-plus' : ''), color: many ? GRAY : colorOf(found[0], layers), title: owners.join(', ') };
   }
 
-  function mark(owners) {
-    const { kind, color, title } = describe(owners);
+  function mark(owners, layers) {
+    const { kind, color, title } = describe(owners, layers);
     return element('span', { class: 'gitlayer-mark', 'data-gitlayer-mark': kind, title, style: `--gitlayer-color: ${color}` });
   }
 
@@ -522,6 +563,8 @@
 
   /** "layer/ia" becomes the layers icon and "ia" wherever GitHub names a branch. */
   function drawNames(page) {
+    // The Branches pages show no files.
+    const layersHere = () => page?.layers ?? readBranches(location.pathname.split('/').slice(1, 3).join('/'))?.layers ?? [];
     const places = `.ref-selector-button-text-container, :is([role="menuitemradio"], [role="option"]) [class*="HighlightedText"], [class*="prc-BranchName-BranchName"]`;
     for (let node of document.querySelectorAll(places)) {
       const selector = node.closest(SELECTOR);
@@ -536,7 +579,7 @@
         });
       }
       if (node.hasAttribute('data-gitlayer-name') !== Boolean(named)) node.toggleAttribute('data-gitlayer-name', Boolean(named));
-      if (named) setColor(node, colorOf(named));
+      if (named) setColor(node, colorOf(named, layersHere()));
     }
   }
 
@@ -704,7 +747,7 @@
         // The open file goes away with its layer.
         if (!checked && page.ref === layer) visit(linkTo(page, page.base, '', true));
       }, { 'aria-label': `Show files from ${label(layer)}` });
-      const link = element('a', { href: `/${page.repo}/tree/${encode(layer)}`, title: layer, 'data-gitlayer-link': true }, mark([layer]), label(layer));
+      const link = element('a', { href: `/${page.repo}/tree/${encode(layer)}`, title: layer, 'data-gitlayer-link': true }, mark([layer], page.layers), label(layer));
       list.append(element('li', {}, element('label', {}, check), link, ...(isPlain(layer) ? [iconButton(`Import ${label(layer)}`, IMPORT, go(layer))] : [])));
     }
     const all = element('button', { type: 'button' }, 'Import all');
@@ -759,7 +802,7 @@
       return element('td', { class: className, colspan: span }, element('div', { class: 'react-directory-filename-column' },
         folder ? svg(FOLDER, 16, 'octicon-file-directory-fill icon-directory') : svg(FILE, 16, 'octicon-file color-fg-muted'),
         element('div', { class: 'overflow-hidden' }, element('div', { class: 'react-directory-filename-cell gitlayer-name' },
-          element('div', { class: 'react-directory-truncate' }, link), mark(owners)))));
+          element('div', { class: 'react-directory-truncate' }, link), mark(owners, page.layers)))));
     };
     const message = element('div', { class: 'react-directory-commit-message' });
     const age = element('div', { class: 'react-directory-commit-age' });
@@ -799,11 +842,11 @@
       const name = row.querySelector('a.Link--primary')?.textContent.trim().split('/')[0] ?? '';
       const folder = Boolean(row.querySelector('.icon-directory'));
       const inside = folder ? here?.children?.get(name)?.owners ?? [] : [];
-      markRow(row, describe([page.ref, ...inside.filter((ref) => ref !== page.ref)]));
+      markRow(row, describe([page.ref, ...inside.filter((ref) => ref !== page.ref)], page.layers));
       return { row, name, key: sortKey(name, folder) };
     });
     const entries = layerEntries(page, here, new Set(own.map(({ name }) => name)));
-    const state = JSON.stringify([page.repo, page.ref, page.path, page.base, own.map(({ key }) => key), entries]);
+    const state = JSON.stringify([page.repo, page.ref, page.path, page.base, own.map(({ key }) => key), entries, page.layers]);
     // GitHub may have drawn the list again without these rows, or left them behind in another one.
     if (state === drawnRows && old.length === entries?.length && old.every((row) => row.parentElement === body)) return;
     clear();
@@ -851,7 +894,7 @@
       for (let depth = folder ? names.length : names.length - 1; depth > 0; depth -= 1) tree.open.add(names.slice(0, depth).join('/'));
       tree.active = active;
     }
-    const state = JSON.stringify([files.key, active, [...tree.open]]);
+    const state = JSON.stringify([files.key, active, [...tree.open], page.layers]);
     if (created || state !== tree.state) {
       const focused = list.contains(document.activeElement) ? document.activeElement.dataset.path : null;
       const items = [];
@@ -882,7 +925,7 @@
     element('span', { class: 'gitlayer-toggle' }, ...(node.folder ? [svg(CHEVRON, 12)] : [])),
     element('a', { class: 'gitlayer-entry', tabindex: '-1', 'data-gitlayer-link': true, title: layered ? `${node.name} (${node.owners.join(', ')})` : node.name, href: linkTo(page, node.layer ?? page.base, node.path, node.folder) },
       node.folder ? svg(open ? FOLDER_OPEN : FOLDER, 16, 'icon-directory') : svg(FILE, 16),
-      element('span', {}, node.name), ...(layered ? [mark(node.owners)] : [])));
+      element('span', {}, node.name), ...(layered ? [mark(node.owners, page.layers)] : [])));
   }
 
   function scroller(node) {
@@ -1092,7 +1135,7 @@
     try { stayOver(); page = readPage(); if (!page) prepare(); } catch (error) { console.debug('GitLayer:', error); }
     const over = Boolean(page?.base && page.base !== page.ref);
     if (root.hasAttribute('data-gitlayer-over') !== over) root.toggleAttribute('data-gitlayer-over', over);
-    if (over) setColor(root, colorOf(page.ref)); // the open file is of this layer
+    if (over) setColor(root, colorOf(page.ref, page.layers)); // the open file is of this layer
     if (menu && menu.address !== location.href) closeMenu();
     // One part that no longer fits GitHub's page must not stop the others.
     for (const part of [drawButtons, drawCount, drawReadme, drawTable, drawTree, drawBranches, drawNames, placeMenu]) {
