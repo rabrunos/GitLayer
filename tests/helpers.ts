@@ -182,6 +182,28 @@ export function elsewhere(f: Fixture, name: string, files: Record<string, string
   f.git(['commit', '-m', 'from elsewhere'], { cwd: tree });
   f.git(['worktree', 'remove', tree]);
 }
+/** Another repository, with a layer for each name. Every layer has two commits, and only the files of the last one. */
+export function otherRepository(f: Fixture, layers: Record<string, Record<string, string>>, format = 'sha1', name = 'elsewhere'): string {
+  const other = join(dirname(f.root), name);
+  const git = (args: string[], input?: string): string => f.git(['-c', 'user.name=Somebody', '-c', 'user.email=somebody@example.invalid', ...args], { cwd: other, input });
+  f.git(['init', '-b', 'main', `--object-format=${format}`, other]);
+  git(['commit', '--allow-empty', '-m', 'Start']);
+  for (const [layer, files] of Object.entries(layers)) {
+    git(['switch', '--orphan', `layer/${layer}`]);
+    writeFileSync(join(other, 'old.txt'), 'only in the history\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'Old version']);
+    git(['rm', '-q', 'old.txt']);
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(other, path)), { recursive: true });
+      writeFileSync(join(other, path), text);
+      git(['add', '--', path]);
+    }
+    git(['commit', '--allow-empty', '-m', 'New version']);
+  }
+  git(['switch', 'main']);
+  return other;
+}
 /** Another person's commit to a layer that is in use, as `git pull origin layer/ai:layer/ai` brings it. `git fetch` refuses to.
  *  A path without text is deleted. */
 export function pull(f: Fixture, files: Record<string, string | null>): void {

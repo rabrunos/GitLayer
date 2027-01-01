@@ -1,31 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { inRepo, seed, snapshot, unchangedMain, type Fixture } from './helpers.ts';
-
-/** Another repository, with a layer for each name. Every layer has two commits, and only the files of the last one. */
-function elsewhere(f: Fixture, layers: Record<string, Record<string, string>>, format = 'sha1', name = 'elsewhere'): string {
-  const other = join(dirname(f.root), name);
-  const git = (args: string[], input?: string): string => f.git(['-c', 'user.name=Somebody', '-c', 'user.email=somebody@example.invalid', ...args], { cwd: other, input });
-  f.git(['init', '-b', 'main', `--object-format=${format}`, other]);
-  git(['commit', '--allow-empty', '-m', 'Start']);
-  for (const [layer, files] of Object.entries(layers)) {
-    git(['switch', '--orphan', `layer/${layer}`]);
-    writeFileSync(join(other, 'old.txt'), 'only in the history\n');
-    git(['add', '.']);
-    git(['commit', '-m', 'Old version']);
-    git(['rm', '-q', 'old.txt']);
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(other, path)), { recursive: true });
-      writeFileSync(join(other, path), text);
-      git(['add', '--', path]);
-    }
-    git(['commit', '--allow-empty', '-m', 'New version']);
-  }
-  git(['switch', 'main']);
-  return other;
-}
+import { inRepo, otherRepository, seed, snapshot, unchangedMain, type Fixture } from './helpers.ts';
 
 const layersOf = (f: Fixture): string[] => f.git(['for-each-ref', '--format=%(refname:lstrip=3)', 'refs/heads/layer/']).split('\n').filter(Boolean);
 /** What an import uses while it works. */
@@ -37,7 +14,7 @@ function nothingLeft(f: Fixture): void {
 
 for (const format of ['sha1', 'sha256']) test(`import brings the files of a layer from a ${format} repository, without the history`, () => inRepo(f => {
   const files = { 'AGENTS.md': 'Be brief.\r\n', '.claude/skills/a b/é.md': 'skill\n', 'image.bin': 'a\0b\n' };
-  const other = elsewhere(f, { ai: files }, format);
+  const other = otherRepository(f, { ai: files }, format);
   const before = snapshot(f);
   assert.match(f.layer(['import', other, 'ai']), /^ai: imported, 3 files\n.*git layer on ai\n$/);
   unchangedMain(f, before);
@@ -53,14 +30,14 @@ for (const format of ['sha1', 'sha256']) test(`import brings the files of a laye
 }));
 
 test('import without a name shows the layers that the repository has, and brings nothing', () => inRepo(f => {
-  const other = elsewhere(f, { ai: { 'a.md': 'a\n' }, 'team/tests': { 't.md': 't\n' } });
+  const other = otherRepository(f, { ai: { 'a.md': 'a\n' }, 'team/tests': { 't.md': 't\n' } });
   assert.match(f.layer(['import', other]), /\n {2}ai\n {2}team\/tests\n.*git layer import .* ai\n.*--all\n$/);
   assert.deepEqual(layersOf(f), []);
   nothingLeft(f);
 }));
 
 test('import brings several layers together, or all of them', () => inRepo(f => {
-  const other = elsewhere(f, { ai: { 'a.md': 'a\n' }, 'team/tests': { 't.md': 't\n' }, scripts: { 's.ps1': 's\n' }, empty: {} });
+  const other = otherRepository(f, { ai: { 'a.md': 'a\n' }, 'team/tests': { 't.md': 't\n' }, scripts: { 's.ps1': 's\n' }, empty: {} });
   assert.match(f.layer(['import', other, 'scripts', 'layer/team/tests']), /^scripts: imported, 1 file\nteam\/tests: imported, 1 file\n/);
   assert.deepEqual(layersOf(f), ['scripts', 'team/tests']);
   const mine = f.git(['rev-parse', 'layer/scripts']);
@@ -77,7 +54,7 @@ test('import brings several layers together, or all of them', () => inRepo(f => 
 test('import never touches a layer that is already here, and can give the new one another name', () => inRepo(f => {
   seed(f, 'ai', { 'mine.md': 'mine\n' });
   const before = f.git(['rev-parse', 'layer/ai']);
-  const other = elsewhere(f, { ai: { 'a.md': 'theirs\n' }, tests: { 't.md': 't\n' } });
+  const other = otherRepository(f, { ai: { 'a.md': 'theirs\n' }, tests: { 't.md': 't\n' } });
   const refused = f.layer(['import', other, 'tests', 'ai'], { ok: false });
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /Layer ai already exists\.\n.*git layer import .* ai:<name>/);
@@ -92,7 +69,7 @@ test('import never touches a layer that is already here, and can give the new on
 }));
 
 test('import accepts the name of a remote and a path from the current folder', () => inRepo(f => {
-  const other = elsewhere(f, { ai: { 'a.md': 'a\n' }, tests: { 't.md': 't\n' } });
+  const other = otherRepository(f, { ai: { 'a.md': 'a\n' }, tests: { 't.md': 't\n' } });
   f.git(['remote', 'add', 'templates', other]);
   f.layer(['import', 'templates', 'ai']);
   f.layer(['import', '../../elsewhere', 'tests'], { cwd: join(f.root, 'app') });
@@ -100,8 +77,8 @@ test('import accepts the name of a remote and a path from the current folder', (
 }));
 
 test('import says what is wrong with the address or with the name', () => inRepo(f => {
-  const other = elsewhere(f, { ai: { 'a.md': 'a\n' } });
-  const plain = elsewhere(f, {}, 'sha1', 'plain');
+  const other = otherRepository(f, { ai: { 'a.md': 'a\n' } });
+  const plain = otherRepository(f, {}, 'sha1', 'plain');
   const error = (...args: string[]): string => {
     const { status, stderr } = f.layer(['import', ...args], { ok: false });
     assert.equal(status, 1);
@@ -119,7 +96,7 @@ test('import says what is wrong with the address or with the name', () => inRepo
 
 test('import between formats refuses a layer with a submodule, and brings it when the format is the same', () => inRepo(f => {
   for (const format of ['sha1', 'sha256']) {
-    const other = elsewhere(f, { ai: { 'a.md': 'a\n' }, tools: { 'b.md': 'b\n' } }, format, format);
+    const other = otherRepository(f, { ai: { 'a.md': 'a\n' }, tools: { 'b.md': 'b\n' } }, format, format);
     f.git(['switch', 'layer/tools'], { cwd: other });
     f.git(['update-index', '--add', '--cacheinfo', `160000,${f.git(['rev-parse', 'HEAD'], { cwd: other }).trim()},libs/module`], { cwd: other });
     f.git(['-c', 'user.name=Somebody', '-c', 'user.email=somebody@example.invalid', 'commit', '-m', 'Module'], { cwd: other });
@@ -134,7 +111,7 @@ test('import between formats refuses a layer with a submodule, and brings it whe
 
 test('import keeps the files whose names differ only in capitals', () => inRepo(f => {
   f.git(['config', 'core.ignorecase', 'true']); // as Git does on Windows
-  const other = elsewhere(f, { ai: { 'a.md': 'a\n' } });
+  const other = otherRepository(f, { ai: { 'a.md': 'a\n' } });
   const add = (path: string, text: string): void => {
     const blob = f.git(['hash-object', '-w', '--stdin'], { cwd: other, input: text }).trim();
     f.git(['-c', 'core.ignorecase=false', 'update-index', '--add', '--cacheinfo', `100644,${blob},${path}`], { cwd: other });
@@ -153,7 +130,7 @@ test('a layer never takes the place of one whose name differs only in capitals',
   seed(f, 'ai', { 'mine.md': 'mine\n' });
   f.git(['pack-refs', '--all']); // without the file of the branch, Git does not notice
   const before = f.git(['rev-parse', 'layer/ai']);
-  const other = elsewhere(f, { AI: { 'a.md': 'theirs\n' }, tests: { 't.md': 't\n' } });
+  const other = otherRepository(f, { AI: { 'a.md': 'theirs\n' }, tests: { 't.md': 't\n' } });
   const refused = /Layer ai already exists, and AI has different capitals/;
   assert.match(f.layer(['create', 'AI'], { ok: false }).stderr, refused);
   assert.match(f.layer(['import', other, 'AI'], { ok: false }).stderr, refused);
@@ -167,7 +144,7 @@ test('a layer never takes the place of one whose name differs only in capitals',
   f.layer(['import', other, 'tests:team/a']);
   f.git(['pack-refs', '--all']);
   for (const args of [['create', 'Team/b'], ['import', other, 'tests:Team/b']]) assert.match(f.layer(args, { ok: false }).stderr, /Layer team\/a already exists, and Team\/b has/);
-  const both = elsewhere(f, { 'team/c': { 'c.md': 'c\n' } }, 'sha1', 'both');
+  const both = otherRepository(f, { 'team/c': { 'c.md': 'c\n' } }, 'sha1', 'both');
   f.git(['pack-refs', '--all'], { cwd: both });
   f.git(['-c', 'core.logAllRefUpdates=false', 'update-ref', 'refs/heads/layer/Skills', 'layer/team/c'], { cwd: both });
   f.git(['pack-refs', '--all'], { cwd: both });
@@ -178,7 +155,7 @@ test('a layer never takes the place of one whose name differs only in capitals',
 
 test('import works with another encoding for messages, and leaves nothing when Git refuses a name', () => inRepo(f => {
   f.git(['config', 'i18n.commitEncoding', 'ISO-8859-1']);
-  const other = elsewhere(f, { ai: { 'a.md': 'a\n' }, bad: {} });
+  const other = otherRepository(f, { ai: { 'a.md': 'a\n' }, bad: {} });
   f.layer(['import', other, 'ai']);
   const blob = f.git(['hash-object', '-w', '--stdin'], { cwd: other, input: 'x\n' }).trim();
   const inner = f.git(['mktree'], { cwd: other, input: `100644 blob ${blob}\tconfig\n` }).trim();
@@ -191,7 +168,7 @@ test('import works with another encoding for messages, and leaves nothing when G
     // Git 2.36 takes that name, and refuses it only when it would go to the disk.
     assert.match(f.layer(['on', 'bad'], { ok: false }).stderr, /invalid path/);
   } else {
-    assert.match(stderr, /^git-layer: fatal: invalid path '.*\.git\/config'\n$/);
+    assert.match(stderr, /^git-layer: fatal: invalid path '.*\.git\/config'\n.* Nothing was changed\.\n$/);
     assert.deepEqual(layersOf(f), ['ai']);
   }
   assert.equal(f.read('.git/config'), config);
@@ -199,7 +176,7 @@ test('import works with another encoding for messages, and leaves nothing when G
 }));
 
 test('import clears what an interrupted one left, and not what belongs to one that is working', () => inRepo(f => {
-  const other = elsewhere(f, { ai: { 'a.md': 'a\n' } });
+  const other = otherRepository(f, { ai: { 'a.md': 'a\n' } });
   const folders = ['2147483647-1', `${process.pid}-0`, 'backup'].map(name => join(f.root, `.git/gitlayer-import-${name}`));
   for (const folder of folders) f.git(['init', '--bare', join(folder, 'there')]);
   f.layer(['import', other]);
