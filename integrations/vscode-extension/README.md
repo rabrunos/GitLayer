@@ -23,7 +23,7 @@ When files of the branch changed in a folder, the dot is the one of Git, as in a
 
 Turn on `gitlayer.colors` in the settings, and the name and the mark of every file have the color of its layer, also when the file is modified. It is off at first, because VS Code colors the whole name, and that can be a lot of color.
 
-- The color is generated from the name of the layer, and it is the same as in the [browser script](../browser-script/README.md) for GitHub. The colors of a repository are kept apart, to be easy to tell from each other.
+- The color is generated from the name of the layer, and it is the same as in the [browser script](https://github.com/rabrunos/GitLayer/blob/main/integrations/browser-script/README.md) for GitHub. The colors of a repository are kept apart, to be easy to tell from each other.
 - A folder with more than one layer has no color, except when only one of them changed.
 
 ## Install
