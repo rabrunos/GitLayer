@@ -30,7 +30,7 @@ Never force. If GitHub refuses, somebody else pushed: fetch, look, and talk to t
 
 ## A new version
 
-Only when the owner asks. Change `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock` follows, commit, and push the tag `v<version>`. The **Release** workflow drafts a release with the program; the owner reads and publishes it.
+Only when the owner asks. Change `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock` follows, commit, and push the tag `v<version>`. The **Release** workflow drafts a release with the program and the VS Code extension, which gets the version of the tag; the owner reads and publishes it.
 
 ## After
 

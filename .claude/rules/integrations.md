@@ -22,4 +22,5 @@ They show layers outside the terminal. They never repeat a rule of GitLayer: the
 - It asks with `status --json --read-only`, `check --json` and `update --diff --json`, and runs `on`, `off` and `update --to`.
 - Without the user, it uses the network at most once a day, only for `https` and `ssh`, and the setting `gitlayer.checkForUpdates` turns that off. It speaks once for each version.
 - It never updates by itself: the user sees the diff and presses a button, and the commit in `--to` is the one of that diff.
-- Plain JavaScript, installed from the folder, without a build.
+- Plain JavaScript, without a build. The release packages the folder with the program in `bin/`, as a `.vsix` for Windows.
+- The program that the user installed comes before the one in the extension. That one never goes to the `PATH` of the system, only to the terminals of VS Code, and runs from the storage folder of the extension: Git's hook keeps its path, and the folder of an extension has another name in each version.
