@@ -21,6 +21,19 @@ jobs:
           persist-credentials: false
       - run: cargo test --locked
       - run: cargo build --release --locked
+      # The program goes inside the extension, with the version of the tag.
+      - name: Package the VS Code extension
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          NPM_CONFIG_IGNORE_SCRIPTS: "true"
+        run: |
+          cp -r integrations/vscode-extension extension
+          mkdir extension/bin
+          cp target/release/git-layer.exe extension/bin/
+          cp LICENSE extension/
+          cd extension
+          npx --yes @vscode/vsce@4.1.1 package "${TAG#v}" --target win32-x64 --no-git-tag-version --no-update-package-json --out ../gitlayer-vscode-windows-x64.vsix
       - name: Draft the release
         shell: bash
         env:
@@ -32,5 +45,5 @@ jobs:
           mkdir package
           cp target/release/git-layer.exe LICENSE README.md package/
           (cd package && 7z a -tzip ../git-layer-windows-x64.zip .)
-          sha256sum git-layer-windows-x64.zip | tee git-layer-windows-x64.zip.sha256
-          gh release create "$TAG" git-layer-windows-x64.zip git-layer-windows-x64.zip.sha256 --draft --verify-tag --title "GitLayer ${TAG#v}" --generate-notes
+          for file in git-layer-windows-x64.zip gitlayer-vscode-windows-x64.vsix; do sha256sum "$file" | tee "$file.sha256"; done
+          gh release create "$TAG" git-layer-windows-x64.zip* gitlayer-vscode-windows-x64.vsix* --draft --verify-tag --title "GitLayer ${TAG#v}" --generate-notes

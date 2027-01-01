@@ -14,8 +14,12 @@ const path = require('node:path');
  * @typedef {{ repository: Repository, name: string, commit: string, text: string }} Shown
  */
 
-// Built from this same repository; without it, the installed one.
-const built = path.join(__dirname, '..', '..', 'target', 'release', process.platform === 'win32' ? 'git-layer.exe' : 'git-layer');
+const exe = process.platform === 'win32' ? 'git-layer.exe' : 'git-layer';
+// The program that comes inside the packaged extension. In a clone of the repository there is none, but there can be a build.
+const brought = path.join(__dirname, 'bin', exe);
+const built = path.join(__dirname, '..', '..', 'target', 'release', exe);
+/** How to run `git layer`: the program, and what comes before the other arguments. @type {[string, string[]]} */
+let program = ['git', ['layer']];
 const symbol = '⧉';
 /** @type {Record<string, [string, string]>} */
 const looks = {
@@ -30,7 +34,10 @@ const day = 24 * 60 * 60 * 1000;
 /** @param {string | null} old @param {string | null} next */
 const versions = (old, next) => old === next ? old ? `new commits, still version ${old}` : 'new commits' : `${old ?? 'no version'} → ${next ?? 'no version'}`;
 /** @param {unknown} error */
-const reason = error => error instanceof Error ? error.message : String(error);
+const reason = error => {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.includes("'layer' is not a git command") ? 'git layer is not installed. See https://github.com/rabrunos/GitLayer#install' : text;
+};
 
 /** @param {string} command @param {string[]} args @param {string} cwd @param {NodeJS.ProcessEnv} [env] @returns {Promise<string>} */
 const run = (command, args, cwd, env) => new Promise((resolve, reject) => {
@@ -40,9 +47,47 @@ const run = (command, args, cwd, env) => new Promise((resolve, reject) => {
   });
 });
 /** @param {string} root @param {string[]} args @param {NodeJS.ProcessEnv} [env] */
-const layerWith = (root, args, env) => fs.existsSync(built) ? run(built, ['--cwd', root, ...args], root, env) : run('git', ['layer', '--cwd', root, ...args], root, env);
+const layerWith = (root, args, env) => run(program[0], [...program[1], '--cwd', root, ...args], root, env);
 /** @param {string} root @param {...string} args */
 const layerCommand = (root, ...args) => layerWith(root, args);
+
+/**
+ * Puts the program that came with the extension in this folder. Git's hook keeps the path of the program while a layer is on, and
+ * the folder of the extension has another name in each version.
+ * @param {string} home
+ */
+const settle = async home => {
+  const place = path.join(home, exe);
+  const content = await fs.promises.readFile(brought);
+  if (await fs.promises.readFile(place).then(old => old.equals(content), () => false)) return place;
+  await fs.promises.mkdir(home, { recursive: true });
+  const next = `${place}.${process.pid}.new`;
+  await fs.promises.writeFile(next, content, { mode: 0o755 });
+  // Windows does not replace a program that is running, but lets it have another name.
+  await fs.promises.rename(place, `${place}.${Date.now()}.old`).catch(() => {});
+  await fs.promises.rename(next, place);
+  for (const old of await fs.promises.readdir(home)) if (old.endsWith('.old')) await fs.promises.rm(path.join(home, old)).catch(() => {});
+  return place;
+};
+
+/** Chooses the `git layer` to use. The one that the user installed comes before the one of the extension. @param {vscode.ExtensionContext} context */
+const choose = async context => {
+  const terminals = context.environmentVariableCollection;
+  const installed = await run('git', ['layer', 'version'], __dirname).then(text => text.startsWith('GitLayer '), () => false);
+  if (installed || !fs.existsSync(brought)) {
+    if (!fs.existsSync(brought) && fs.existsSync(built)) program = [built, []];
+    terminals.clear();
+    return;
+  }
+  const home = path.join(context.globalStorageUri.fsPath, 'bin');
+  // Only the terminals of VS Code. At the end, so that one that the user installs later comes first.
+  terminals.description = 'Makes git layer work in these terminals.';
+  terminals.append('PATH', path.delimiter + home);
+  try { program = [await settle(home), []]; } catch (error) {
+    console.error('GitLayer:', error);
+    program = [[path.join(home, exe), brought].find(fs.existsSync) ?? brought, []];
+  }
+};
 
 class Repository {
   /** @param {string} root @param {(moved: boolean) => void} changed `moved`: some file entered or left a layer */
@@ -57,7 +102,8 @@ class Repository {
     this.disposables = [];
     /** @type {NodeJS.Timeout | undefined} */
     this.timer = undefined;
-    this.running = false;
+    /** The read that is running. @type {Promise<void> | undefined} */
+    this.reading = undefined;
     this.again = false;
     this.error = '';
   }
@@ -84,9 +130,17 @@ class Repository {
     this.timer = setTimeout(() => this.refresh(), 300);
   }
 
-  async refresh() {
-    if (this.running) { this.again = true; return; }
-    this.running = true;
+  /** Reads the layers. During a read, it waits for that one, and another comes after it. */
+  refresh() {
+    if (this.reading) this.again = true;
+    else this.reading = this.read().finally(() => {
+      this.reading = undefined;
+      if (this.again) { this.again = false; this.schedule(); }
+    });
+    return this.reading;
+  }
+
+  async read() {
     try {
       // --read-only: a background query never gets in the way of a command in the terminal.
       const { layers } = /** @type {{ layers: Layer[] }} */ (JSON.parse(await layerCommand(this.root, 'status', '--json', '--read-only')));
@@ -105,9 +159,6 @@ class Repository {
     } catch (error) {
       this.error = reason(error);
       console.error('GitLayer:', error);
-    } finally {
-      this.running = false;
-      if (this.again) { this.again = false; this.schedule(); }
     }
   }
 
@@ -121,6 +172,7 @@ class Repository {
 async function activate(context) {
   const git = vscode.extensions.getExtension('vscode.git')?.exports?.getAPI(1);
   if (!git) return;
+  const ready = choose(context);
   /** @type {Map<string, Repository>} */
   const repositories = new Map();
   /** The changes that are open, by address. @type {Map<string, Shown>} */
@@ -156,7 +208,7 @@ async function activate(context) {
       if (moved) git.getRepository(opened.rootUri)?.status();
     });
     repositories.set(key(root), repository);
-    repository.start(git.git.path).then(() => daily(repository)).catch(error => console.error('GitLayer:', error));
+    ready.then(() => repository.start(git.git.path)).then(() => daily(repository)).catch(error => console.error('GitLayer:', error));
   };
   /** @param {{ rootUri: vscode.Uri }} closed */
   const close = closed => {
@@ -169,6 +221,7 @@ async function activate(context) {
   const select = async () => {
     const repository = current();
     if (!repository) { vscode.window.showInformationMessage('No Git repository is open.'); return; }
+    await ready;
     await repository.refresh();
     if (repository.error) { vscode.window.showErrorMessage(`GitLayer: ${repository.error}`); return; }
     const choices = repository.layers.filter(layer => !layer.selected).map(layer => ({
@@ -242,6 +295,7 @@ async function activate(context) {
   const check = async (repository, asked) => {
     const place = `updates:${key(repository.root)}`;
     const { told } = context.globalState.get(place, { told: /** @type {Record<string, string>} */ ({}) });
+    await ready;
     /** @type {Checked[]} */
     let layers;
     try {

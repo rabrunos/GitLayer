@@ -6,6 +6,7 @@
   "publisher": "rabrunos",
   "license": "MIT",
   "private": true,
+  "repository": { "type": "git", "url": "https://github.com/rabrunos/GitLayer", "directory": "integrations/vscode-extension" },
   "engines": { "vscode": "^1.90.0" },
   "categories": ["SCM Providers"],
   "main": "./extension.js",

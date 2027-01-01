@@ -1,6 +1,6 @@
 # How it works
 
-GitLayer is a small program that calls the official Git. It does not implement objects, indexes, history, merges or commits: all of that is Git's. It is written in Rust, with only the standard library: a single file of about 1.5 MB that Git finds by its name, `git-layer`, and runs when you type `git layer`. Nothing stays open.
+GitLayer is a small program that calls the official Git. It does not implement objects, indexes, history, merges or commits: all of that is Git's. It is written in Rust, with only the standard library: a single file of less than 2 MB that Git finds by its name, `git-layer`, and runs when you type `git layer`. Nothing stays open.
 
 | File | What |
 | --- | --- |
