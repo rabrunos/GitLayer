@@ -952,12 +952,19 @@ impl GitLayer {
         }
         let mut events = Vec::new();
         if log.ok() {
-            for line in log.text().split('\n').filter(|line| !line.is_empty()) {
+            // To go to a branch and back twice in the same second writes the same lines again.
+            let mut times: HashMap<&str, usize> = HashMap::new();
+            let text = log.text();
+            for line in text.split('\n').filter(|line| !line.is_empty()).rev() {
                 // <commit>\t<date>\t<subject>
                 let commit = line.split('\t').next().unwrap_or_default().to_owned();
                 let subject = line.splitn(3, '\t').nth(2).unwrap_or_default().replace('\t', " ");
-                events.push(HeadEvent { commit, id: line.replace('\t', " "), subject });
+                let time = times.entry(line).or_default();
+                *time += 1;
+                let id = if *time == 1 { line.replace('\t', " ") } else { format!("{} ({time})", line.replace('\t', " ")) };
+                events.push(HeadEvent { commit, id, subject });
             }
+            events.reverse();
         }
         let project = project_stamps(&repo)?;
         // Read before the layers: if it changed when this command writes, somebody else was working.
