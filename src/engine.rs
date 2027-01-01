@@ -2813,9 +2813,15 @@ impl GitLayer {
     /// refuse; one that had already looked for it has the index locked until it ends.
     fn still_clean(&self, at: usize) -> Result<()> {
         let layer = &self.layers[at];
-        let held = files::hold(&self.state_file(at, "index.lock"))?;
+        let lock = self.state_file(at, "index.lock");
+        let Some(_held) = files::hold(&lock)? else {
+            return fail(format!(
+                "Another Git command is working in layer {}. Nothing was changed; when it ends, run this again.\nIf there is none, one that was interrupted left this file, and you can delete it: {lock}",
+                layer.name
+            ));
+        };
         let same = || stamp(&layer.index_file()).map(|now| now == layer.files.index);
-        if held.is_none() || is_committing(layer)? || !(same()? || self.repo.git(["diff-index", "--cached", "--quiet", "HEAD"]).layer(layer).attempt()?.ok()) {
+        if is_committing(layer)? || !(same()? || self.repo.git(["diff-index", "--cached", "--quiet", "HEAD"]).layer(layer).attempt()?.ok()) {
             return fail(format!("Another command is changing layer {}. Nothing was changed; run this again when it ends.", layer.name));
         }
         Ok(())
