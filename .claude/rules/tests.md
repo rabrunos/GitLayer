@@ -14,6 +14,7 @@ paths:
 - A test that fails keeps its repository and prints the folder. Look at it before changing the test.
 - An old test that fails after a change in behaviour is a question, not an obstacle: was that promise meant to change?
 - Declare tests with `test('...'` at the start of a line. `tests/run.ts` finds them that way.
+- GitHub runs the tests on Windows and Linux. Skip one only for what the system does not have, and say it in `skip`: `oneCase` is for a disk that does not tell `a` from `A`.
 - Tests never check speed. Benchmarks do, in the machine's turn (`CLAUDE.local.md`).
 
 | File | Covers |
@@ -24,4 +25,5 @@ paths:
 | `updates.test.ts` | Updating under pending edits, conflicts, missing files |
 | `switching.test.ts` | The hook after a branch switch |
 | `worktrees.test.ts` | One layer in several worktrees |
+| `linux.test.ts` | Links, programs and names that Windows does not have |
 | `integrations.test.ts` | The colors, which the browser script and the VS Code extension must share |

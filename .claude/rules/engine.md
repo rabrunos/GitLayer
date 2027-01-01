@@ -37,6 +37,9 @@ Read `docs/how-it-works.md` before a change here. These are promises to the user
 
 - Rust with only the standard library. A new dependency needs the owner's approval.
 - Every path goes through `files.rs`: full, with `/`, and turned into the literal Windows form only when the disk is touched. "Does not exist" is an answer; any other disk error is an error, never a free path.
+- Names of files of the project are compared with `fold`, which ignores capitals when the disk does, also on Linux. Full paths are compared with `place` and `relative`.
+- What Windows refuses, Linux does: it deletes a file that is open, and lets two programs write at the same time. Never take a failed deletion as the sign that somebody is working.
+- To end a process, call the system (`end_all`). The program `kill` of Debian and Ubuntu, with the number of a group, can end every program of the user.
 - Text of the user, such as `info/exclude`, is handled as bytes.
 - Call the official Git without a shell. Pass paths with `-z` or `--pathspec-from-file`, never by joining strings.
 - `status --read-only` must not write anything. The VS Code extension calls it in the background.
