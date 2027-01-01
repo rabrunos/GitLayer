@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GitLayer for GitHub
 // @namespace    https://github.com/rabrunos/GitLayer
-// @version      0.3.0
+// @version      0.4.0
 // @description  Shows GitLayer layers on GitHub. View only: it never creates, changes, commits or deletes anything.
 // @author       rabrunos
 // @homepageURL  https://github.com/rabrunos/GitLayer
@@ -52,6 +52,10 @@
   const FOLDER_OPEN = 'M.513 1.513A1.75 1.75 0 0 1 1.75 1h3.5c.55 0 1.07.26 1.4.7l.9 1.2a.25.25 0 0 0 .2.1H13a1 1 0 0 1 1 1v.5H2.75a.75.75 0 0 0 0 1.5h11.978a1 1 0 0 1 .994 1.117L15 13.25A1.75 1.75 0 0 1 13.25 15H1.75A1.75 1.75 0 0 1 0 13.25V2.75c0-.464.184-.91.513-1.237Z';
   const FILE = 'M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z';
   const CHEVRON = 'M4.7 10c-.2 0-.4-.1-.5-.2-.3-.3-.3-.8 0-1.1L6.9 6 4.2 3.3c-.3-.3-.3-.8 0-1.1.3-.3.8-.3 1.1 0l3.3 3.2c.3.3.3.8 0 1.1L5.3 9.7c-.2.2-.4.3-.6.3Z';
+  const IMPORT = 'M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14ZM7.25 7.689V2a.75.75 0 0 1 1.5 0v5.689l1.97-1.969a.749.749 0 1 1 1.06 1.06l-3.25 3.25a.749.749 0 0 1-1.06 0L4.22 6.78a.749.749 0 1 1 1.06-1.06l1.97 1.969Z';
+  const COPY = 'M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25ZM5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z';
+  const CHECK = 'M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z';
+  const BACK = 'M7.78 12.53a.75.75 0 0 1-1.06 0L2.47 8.28a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L4.81 7h7.44a.75.75 0 0 1 0 1.5H4.81l2.97 2.97a.75.75 0 0 1 0 1.06Z';
   const GEAR = 'M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 10.16 1.29l.288 1.107c.018.066.079.158.212.224.231.114.454.243.668.386.123.082.233.09.299.071l1.103-.303c.644-.176 1.392.021 1.82.63.27.385.506.792.704 1.218.315.675.111 1.422-.364 1.891l-.814.806c-.049.048-.098.147-.088.294.016.257.016.515 0 .772-.01.147.038.246.088.294l.814.806c.475.469.679 1.216.364 1.891a7.977 7.977 0 0 1-.704 1.217c-.428.61-1.176.807-1.82.63l-1.102-.302c-.067-.019-.177-.011-.3.071a5.909 5.909 0 0 1-.668.386c-.133.066-.194.158-.211.224l-.29 1.106c-.168.646-.715 1.196-1.458 1.26a8.006 8.006 0 0 1-1.402 0c-.743-.064-1.289-.614-1.458-1.26l-.289-1.106c-.018-.066-.079-.158-.212-.224a5.738 5.738 0 0 1-.668-.386c-.123-.082-.233-.09-.299-.071l-1.103.303c-.644.176-1.392-.021-1.82-.63a8.12 8.12 0 0 1-.704-1.218c-.315-.675-.111-1.422.363-1.891l.815-.806c.05-.048.098-.147.088-.294a6.214 6.214 0 0 1 0-.772c.01-.147-.038-.246-.088-.294l-.815-.806C.635 6.045.431 5.298.746 4.623a7.92 7.92 0 0 1 .704-1.217c.428-.61 1.176-.807 1.82-.63l1.102.302c.067.019.177.011.3-.071.214-.143.437-.272.668-.386.133-.066.194-.158.211-.224l.29-1.106C6.009.645 6.556.095 7.299.03 7.53.01 7.764 0 8 0Zm-.571 1.525c-.036.003-.108.036-.137.146l-.289 1.105c-.147.561-.549.967-.998 1.189-.173.086-.34.183-.5.29-.417.278-.97.423-1.529.27l-1.103-.303c-.109-.03-.175.016-.195.045-.22.312-.412.644-.573.99-.014.031-.021.11.059.19l.815.806c.411.406.562.957.53 1.456a4.709 4.709 0 0 0 0 .582c.032.499-.119 1.05-.53 1.456l-.815.806c-.081.08-.073.159-.059.19.162.346.353.677.573.989.02.03.085.076.195.046l1.102-.303c.56-.153 1.113-.008 1.53.27.161.107.328.204.501.29.447.222.85.629.997 1.189l.289 1.105c.029.109.101.143.137.146a6.6 6.6 0 0 0 1.142 0c.036-.003.108-.036.137-.146l.289-1.105c.147-.561.549-.967.998-1.189.173-.086.34-.183.5-.29.417-.278.97-.423 1.529-.27l1.103.303c.109.029.175-.016.195-.045.22-.313.411-.644.573-.99.014-.031.021-.11-.059-.19l-.815-.806c-.411-.406-.562-.957-.53-1.456a4.709 4.709 0 0 0 0-.582c-.032-.499.119-1.05.53-1.456l.815-.806c.081-.08.073-.159.059-.19a6.464 6.464 0 0 0-.573-.989c-.02-.03-.085-.076-.195-.046l-1.102.303c-.56.153-1.113.008-1.53-.27a4.44 4.44 0 0 0-.501-.29c-.447-.222-.85-.629-.997-1.189l-.289-1.105c-.029-.11-.101-.143-.137-.146a6.6 6.6 0 0 0-1.142 0ZM11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM9.5 8a1.5 1.5 0 1 0-3.001.001A1.5 1.5 0 0 0 9.5 8Z';
 
   const MASK = `url("data:image/svg+xml,${encodeURIComponent(
@@ -92,14 +96,25 @@
       padding: 8px; border-radius: 12px; font-size: 14px; line-height: 20px;
       color: var(--fgColor-default); background: var(--overlay-bgColor); box-shadow: var(--shadow-floating-small);
     }
-    .gitlayer-menu header { display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 8px; font-size: 12px; font-weight: 600; }
-    .gitlayer-menu header button {
-      display: grid; place-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
+    .gitlayer-menu header { display: flex; align-items: center; min-height: 28px; font-size: 12px; font-weight: 600; }
+    .gitlayer-menu header span { flex: 1; min-width: 0; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gitlayer-menu header button + span { padding-left: 4px; }
+    .gitlayer-menu :is(header, li, .gitlayer-command) button {
+      flex: none; display: grid; place-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
       color: var(--fgColor-muted); background: none; cursor: pointer;
     }
+    .gitlayer-menu li button { width: 32px; height: 32px; }
+    .gitlayer-command { display: flex; align-items: center; gap: 4px; margin: 0 8px 8px; }
+    .gitlayer-menu .gitlayer-command input {
+      display: block; flex: 1; min-width: 0; width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--control-borderColor-rest, var(--borderColor-default)); border-radius: 6px;
+      font: 12px/20px var(--fontStack-monospace, monospace); color: var(--fgColor-default); background: var(--bgColor-muted); cursor: text;
+    }
+    .gitlayer-command button[data-copied] { color: var(--fgColor-success); }
     .gitlayer-menu header button[aria-pressed="true"] { color: var(--fgColor-accent); }
     .gitlayer-menu p { margin: 0; padding: 0 8px 8px; font-size: 12px; line-height: 18px; color: var(--fgColor-muted); }
     .gitlayer-menu footer { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 0; padding: 8px 8px 4px; border-top: 1px solid var(--borderColor-muted); font-size: 12px; color: var(--fgColor-muted); }
+    .gitlayer-menu footer button { padding: 0; border: 0; font: inherit; color: inherit; background: none; cursor: pointer; }
+    .gitlayer-menu footer button:hover { color: var(--fgColor-accent); text-decoration: underline; }
     .gitlayer-menu ul { margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow-y: auto; }
     .gitlayer-menu li { display: flex; min-height: 32px; }
     .gitlayer-menu label { display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; font-weight: 400; cursor: pointer; }
@@ -110,7 +125,7 @@
       flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; color: inherit; text-decoration: none;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .gitlayer-menu :is(label, li a, header button):hover { background: var(--control-transparent-bgColor-hover); }
+    .gitlayer-menu :is(label, li a, li button, header button, .gitlayer-command button):hover { background: var(--control-transparent-bgColor-hover); }
     .gitlayer-menu input {
       appearance: none; flex: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0; cursor: pointer;
       border: 1px solid var(--control-borderColor-emphasis); border-radius: 3px; background: var(--bgColor-default);
@@ -150,7 +165,9 @@
       .gitlayer-menu li { min-height: 44px; }
       .gitlayer-menu li a { padding-block: 12px; }
       .gitlayer-menu label { padding-inline: 14px; }
-      .gitlayer-menu header button { width: 44px; height: 44px; }
+      .gitlayer-menu :is(header, li, .gitlayer-command) button { width: 44px; height: 44px; }
+      .gitlayer-menu .gitlayer-command input { height: 44px; font-size: 16px; }
+      .gitlayer-menu footer button { min-height: 44px; }
       .gitlayer-item { height: 44px; }
       .gitlayer-item[aria-current]::after { top: 10px; }
     }
@@ -523,12 +540,10 @@
 
   function makeButton(like, page, { text = false, className = '' } = {}) {
     const base = [...like.classList].filter((name) => text || !/ref-selector|width-full|RefSelector/.test(name)).join(' ');
-    // On a layer's own page there is nothing to choose: it is a plain link, like Branches and Tags.
-    const plain = page.base === null;
-    const button = element(plain ? 'a' : 'button', {
+    const button = element('button', {
       class: `${base} gitlayer-button ${className}`.trim(), 'data-size': 'medium', 'data-variant': like.dataset.variant,
-      'data-no-visuals': text ? null : 'true', 'aria-label': text ? null : plain ? 'Go to Layers page' : 'Layers',
-      ...(plain ? { href: layersPage(page.repo) } : { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }),
+      'data-no-visuals': text ? null : 'true', 'aria-label': text ? null : 'Layers',
+      type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
     });
     if (text) {
       button.append(...[...like.childNodes].map((node) => node.cloneNode(true)));
@@ -536,7 +551,7 @@
       const count = element('strong', { class: 'color-fg-default' }, `${page.layers.length} `);
       (button.querySelector('[data-component="text"]') ?? button).replaceChildren(element('span', {}, count, page.layers.length === 1 ? 'Layer' : 'Layers'));
     } else button.append(svg(LAYERS, 16));
-    if (!plain) button.addEventListener('click', () => (menu?.button === button ? closeMenu() : openMenu(button)));
+    button.addEventListener('click', () => (menu?.button === button ? closeMenu() : openMenu(button)));
     return button;
   }
 
@@ -587,15 +602,28 @@
     document.body.append(box);
     menu = { box, button, address: location.href };
     button.setAttribute('aria-expanded', 'true');
-    fillMenu(page, false);
+    // On a layer's own page there is nothing to show over it, only the layer itself.
+    fillMenu(page, page.base === null ? page.ref : 'layers');
     box.querySelector('input, a')?.focus({ preventScroll: true });
   }
 
-  function fillMenu(page, settings) {
-    const gear = element('button', { type: 'button', 'aria-label': 'Settings', title: 'Settings', 'aria-pressed': String(settings) }, svg(GEAR, 16));
-    gear.addEventListener('click', () => { fillMenu(page, !settings); menu.box.querySelector('header button').focus({ preventScroll: true }); });
-    const header = element('header', {}, element('span', {}, settings ? 'GitLayer settings' : 'Layers'), gear);
-    menu.box.replaceChildren(header, ...(settings ? settingsPanel() : layersPanel(page)));
+  const iconButton = (name, icon, action, attributes = {}) => {
+    const button = element('button', { type: 'button', 'aria-label': name, title: name, ...attributes }, svg(icon, 16));
+    button.addEventListener('click', action);
+    return button;
+  };
+
+  /** Shows the list of layers, the settings, or how to import: a layer, by its name, or all of them. */
+  function fillMenu(page, view) {
+    const go = (next) => () => { fillMenu(page, next); (menu.box.querySelector('.gitlayer-command input') ?? menu.box.querySelector('header button')).focus({ preventScroll: true }); };
+    const settings = view === 'settings';
+    const listed = view === 'layers' || settings;
+    const title = settings ? 'GitLayer settings' : listed ? 'Layers' : view === 'all' ? 'Import all layers' : `Import ${label(view)}`;
+    menu.box.replaceChildren(
+      element('header', {},
+        ...(listed || page.base === null ? [] : [iconButton('Back', BACK, go('layers'))]), element('span', {}, title),
+        ...(listed ? [iconButton('Settings', GEAR, go(settings ? 'layers' : 'settings'), { 'aria-pressed': String(settings) })] : [])),
+      ...(settings ? settingsPanel() : listed ? layersPanel(page, go) : importPanel(page, view)));
     placeMenu();
   }
 
@@ -606,7 +634,35 @@
     return input;
   }
 
-  function layersPanel(page) {
+  // The command goes to a terminal, and the name was chosen by whoever made the branch: nothing that a shell would read as its own.
+  const isPlain = (layer) => /^[\p{L}\p{N}][\p{L}\p{N}._+/-]*$/u.test(label(layer));
+
+  function importPanel(page, view) {
+    const command = `git layer import ${location.origin}/${page.repo} ${view === 'all' ? '--all' : label(view)}`;
+    const field = element('input', { type: 'text', readonly: true, value: command, 'aria-label': 'Command', spellcheck: 'false' });
+    field.addEventListener('focus', () => field.select());
+    let timer = 0;
+    const copy = iconButton('Copy', COPY, async () => {
+      try { await navigator.clipboard.writeText(command); } catch { field.select(); document.execCommand('copy'); }
+      copy.replaceChildren(svg(CHECK, 16));
+      for (const name of ['aria-label', 'title']) copy.setAttribute(name, 'Copied');
+      copy.dataset.copied = '';
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        copy.replaceChildren(svg(COPY, 16));
+        for (const name of ['aria-label', 'title']) copy.setAttribute(name, 'Copy');
+        delete copy.dataset.copied;
+      }, 2000);
+    });
+    return [
+      element('p', {}, `Run this in your project, to have ${view === 'all' ? 'these layers' : 'this layer'} there too. Only the files come, without the history.`),
+      element('div', { class: 'gitlayer-command' }, field, copy),
+      element('footer', {}, element('a', { href: 'https://github.com/rabrunos/GitLayer#install', class: 'Link--secondary' }, 'Needs GitLayer'),
+        ...(page.base === null ? [element('a', { href: layersPage(page.repo), class: 'Link--secondary' }, 'All layers')] : [])),
+    ];
+  }
+
+  function layersPanel(page, go) {
     const list = element('ul');
     for (const layer of page.layers) {
       const check = checkbox(page.shown.includes(layer), (checked) => {
@@ -616,9 +672,11 @@
         if (!checked && page.ref === layer) visit(linkTo(page, page.base, '', true));
       }, { 'aria-label': `Show files from ${label(layer)}` });
       const link = element('a', { href: `/${page.repo}/tree/${encode(layer)}`, title: layer, 'data-gitlayer-link': true }, mark(layer, page.layers), label(layer));
-      list.append(element('li', {}, element('label', {}, check), link));
+      list.append(element('li', {}, element('label', {}, check), link, ...(isPlain(layer) ? [iconButton(`Import ${label(layer)}`, IMPORT, go(layer))] : [])));
     }
-    return [element('p', {}, 'Check a layer to show its files here.'), list];
+    const all = element('button', { type: 'button' }, 'Import all');
+    all.addEventListener('click', go('all'));
+    return [element('p', {}, 'Check a layer to show its files here.'), list, ...(page.layers.length > 1 ? [element('footer', {}, all)] : [])];
   }
 
   function settingsPanel() {

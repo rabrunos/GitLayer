@@ -19,9 +19,10 @@ The manager updates the script by itself from the same address. To update right 
 - **Pull request notices:** "had recent pushes / Compare & pull request" goes away when the branch is a layer. It stays for the other branches.
 - **Names:** `layer/ai` appears as the layers icon and `ai`, in the branch menu and in the lists.
 - **Layers button:** between Branches and Tags. Check a layer in it and its files appear together with the branch's, marked with the layers icon, in the file list and in the tree at the side. Only what you see changes. Clicking a name opens the layer by itself.
+- **Import:** the button next to each layer in that menu, and **Import all**, give the command that brings those files to a project of yours, ready to copy. You run it in the terminal, with [GitLayer](../../README.md#install) 0.2.0 or newer.
 - **Colors:** each layer has one of its own, the same everywhere on the site, so you see at a glance which files come from which layer. There is nothing to configure.
 - **Files of a layer:** open like any other file, with the branch and its layers still around them. The branch stays selected until you choose another one.
-- **A layer's own page:** the "commits ahead/behind" comparison, "Contribute" and the "Add a README" invitation go away. The Layers button becomes a link to the list of layers.
+- **A layer's own page:** the "commits ahead/behind" comparison, "Contribute" and the "Add a README" invitation go away. The Layers button shows how to import that layer.
 - **Branches:** layers have a section of their own, with the same columns and buttons as the others, and an entry in the side menu. They no longer count as branches.
 
 Nothing changes in a repository without `layer/...` branches.

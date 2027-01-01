@@ -56,6 +56,22 @@ git fetch origin layer/ai:layer/ai
 git layer on ai
 ```
 
+## Import layers from another project
+
+```powershell
+git layer import https://github.com/owner/project             # lists its layers
+git layer import https://github.com/owner/project ai tests    # brings these two
+git layer import https://github.com/owner/project --all       # brings all of them
+```
+
+The address is any that `git fetch` accepts: a site, a folder or the name of a remote. **Only the files come, as they are now, without the history**: each layer starts with one commit of yours. From there it is your layer, and it does not follow the other project.
+
+A layer that you already have is never changed. To bring one with the same name, give it another: `ai:their-ai`.
+
+Nothing enters your folder until you run `git layer on ai`. **Look at what came first**, if you do not know who made it: a layer can have scripts, and instructions that your AI agent will follow. `git ls-tree -r --name-only layer/ai` lists the files, and `git show layer/ai:AGENTS.md` shows one.
+
+To work on the same layer with other people, with its history, [share the branch](#share-a-layer) instead.
+
 ## Conflicts
 
 **You were editing when the update came.** `git layer on ai` joins both. If they changed the same place, the file gets Git's usual `<<<<<<<` marks and the command shows the steps to finish: edit the file, `git layer add`, `git layer commit`. A copy of your edits stays in Git, and the message says how to see it.

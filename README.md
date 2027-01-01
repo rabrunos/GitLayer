@@ -61,9 +61,10 @@ With [Rust](https://rust-lang.org) 1.89 or newer, you can also build it yourself
 | `git layer status` | Shows the layers, their pending changes, and what to do when something needs attention. |
 | `git layer add <name> [paths]` | Stages changes and new files in the layer. |
 | `git layer commit <name> -m "..."` | Commits to the layer. Without a name, goes through every layer with staged files. |
+| `git layer import <address> <name>...` | Brings the files of layers from another repository. With `--all`, every layer it has. |
 | `git layer diff`, `restore`, `log` `<name>` | Git's own commands, applied to the layer. |
 
-The [guide](docs/guide.md) covers moving files out of the main branch, sharing layers with other people, conflicts and worktrees.
+The [guide](docs/guide.md) covers moving files out of the main branch, sharing layers with other people, importing them from other projects, conflicts and worktrees.
 
 ## See your layers outside the terminal
 
