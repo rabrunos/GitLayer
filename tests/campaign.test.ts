@@ -115,15 +115,19 @@ test('a commit hook that would take the project off the disk stops the commit', 
   assert.deepEqual(f.files('layer/ai'), ['a.md']);
 }));
 
-test('what the user puts in a folder with the name of a file of the layer is seen by Git', () => inRepo(f => {
-  branch(f, 'other', { 'tools/run.sh': 'other\n' });
-  seed(f, 'ai', { tools: 'layer\n' });
-  unlinkSync(join(f.root, 'tools'));
-  f.write('tools/run.sh', 'mine\n');
-  assert.equal(f.git(['status', '--porcelain']), '?? tools/\n');
-  assert.match(f.git(['switch', 'other'], { ok: false }).stderr, /would be overwritten/);
-  assert.equal(f.read('tools/run.sh'), 'mine\n');
-}));
+for (const name of ['tools', 'conf.d', '.env', 'src/conf.d']) {
+  test(`what the user puts in a folder with the name of a file of the layer, ${name}, is seen by Git`, () => inRepo(f => {
+    const file = `${name}/run.sh`;
+    branch(f, 'other', { [file]: 'other\n' });
+    seed(f, 'ai', { [name]: 'layer\n' });
+    assert.equal(f.git(['status', '--porcelain']), '');
+    unlinkSync(join(f.root, name));
+    f.write(file, 'mine\n');
+    assert.equal(f.git(['status', '--porcelain', '--untracked-files=all']), `?? ${file}\n`);
+    assert.match(f.git(['switch', 'other'], { ok: false }).stderr, /would be overwritten/);
+    assert.equal(f.read(file), 'mine\n');
+  }));
+}
 
 test('files behind a link to another folder do not enter the layer', { skip: !windows }, () => inRepo(f => {
   seed(f, 'ai', { 'a.md': 'a\n' });
@@ -653,29 +657,31 @@ test('the suggested commands work in the folder where the user is', () => inRepo
   assert.deepEqual([f.read('CLAUDE.md'), f.read('web/CLAUDE.md')], ['theirs\n', 'edited\n']);
 }));
 
-test('a submodule of the layer stays out of the project', () => inRepo(f => {
-  seed(f, 'ai', { 'a.md': 'a\n' });
-  f.layer(['off', 'ai']);
-  f.git(['switch', 'layer/ai']);
-  f.git(['init', '-q', 'vendor']);
-  f.write('vendor/lib.txt', 'lib\n');
-  f.git(['add', '.'], { cwd: join(f.root, 'vendor') });
-  f.git(['-c', 'user.name=GitLayer Lab', '-c', 'user.email=lab@example.invalid', 'commit', '-m', 'lib'], { cwd: join(f.root, 'vendor') });
-  f.git(['add', 'vendor']);
-  f.git(['commit', '-m', 'vendor']);
-  renameSync(join(f.root, 'vendor'), join(dirname(f.root), 'vendor'));
-  f.git(['switch', 'main']);
-  f.layer(['on', 'ai']);
-  rmSync(join(f.root, 'vendor'), { recursive: true, force: true });
-  renameSync(join(dirname(f.root), 'vendor'), join(f.root, 'vendor'));
-  f.layer(['status']);
-  assert.equal(f.git(['status', '--porcelain']), '');
-  // Another worktree does not have the submodule, and writes the same rules.
-  const other = join(dirname(f.root), 'second');
-  f.git(['worktree', 'add', '--detach', other]);
-  f.layer(['status'], { cwd: other });
-  assert.equal(f.git(['status', '--porcelain']), '');
-}));
+for (const name of ['vendor', 'three.js']) {
+  test(`a submodule of the layer, ${name}, stays out of the project`, () => inRepo(f => {
+    seed(f, 'ai', { 'a.md': 'a\n' });
+    f.layer(['off', 'ai']);
+    f.git(['switch', 'layer/ai']);
+    f.git(['init', '-q', name]);
+    f.write(`${name}/lib.txt`, 'lib\n');
+    f.git(['add', '.'], { cwd: join(f.root, name) });
+    f.git(['-c', 'user.name=GitLayer Lab', '-c', 'user.email=lab@example.invalid', 'commit', '-m', 'lib'], { cwd: join(f.root, name) });
+    f.git(['add', name]);
+    f.git(['commit', '-m', name]);
+    renameSync(join(f.root, name), join(dirname(f.root), name));
+    f.git(['switch', 'main']);
+    f.layer(['on', 'ai']);
+    rmSync(join(f.root, name), { recursive: true, force: true });
+    renameSync(join(dirname(f.root), name), join(f.root, name));
+    f.layer(['status']);
+    assert.equal(f.git(['status', '--porcelain']), '');
+    // Another worktree does not have the submodule, and writes the same rules.
+    const other = join(dirname(f.root), 'second');
+    f.git(['worktree', 'add', '--detach', other]);
+    f.layer(['status'], { cwd: other });
+    assert.equal(f.git(['status', '--porcelain']), '');
+  }));
+}
 
 /** What the message of a replaced file says that it had. */
 function replaced(f: Fixture, path: string, answer: { stderr: string }): string {

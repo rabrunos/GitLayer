@@ -191,7 +191,7 @@ test('the user\'s own rules in info/exclude survive activating and deactivating'
   const file = join(f.root, '.git/info/exclude');
   writeFileSync(file, '*.log\n/private');
   seed(f, 'ai', { 'a.md': '1\n' });
-  assert.match(readFileSync(file, 'utf8'), /^\*\.log\n\/private\n# >>> gitlayer\n\/a\.md\n# <<< gitlayer\n$/);
+  assert.match(readFileSync(file, 'utf8'), /^\*\.log\n\/private\n# >>> gitlayer\n\/a\.md\n!\/a\.md\/\n# <<< gitlayer\n$/);
   f.layer(['off', 'ai']);
   assert.equal(readFileSync(file, 'utf8'), '*.log\n/private\n');
   assert.equal(existsSync(`${file}.layer`), false);
