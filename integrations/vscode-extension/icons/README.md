@@ -1,4 +1,4 @@
-`layers` icon from [Lucide](https://lucide.dev), ISC License.
+`layers` and `layers-arrow-down` (here, `update`) icons from [Lucide](https://lucide.dev), ISC License.
 
 Copyright (c) Lucide Contributors.
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GitLayer for GitHub
 // @namespace    https://github.com/rabrunos/GitLayer
-// @version      0.6.0
+// @version      0.6.1
 // @description  Shows GitLayer layers on GitHub. View only: it never creates, changes, commits or deletes anything.
 // @author       rabrunos
 // @homepageURL  https://github.com/rabrunos/GitLayer
@@ -228,10 +228,11 @@
 
   const GRAY = 'var(--fgColor-muted)';
 
+  // From here to `paint`, the same as in the VS Code extension (colors.js), so that a layer has the same color in both.
   const CHROMA = 0.13;
   const CLOSE = 0.08; // two colors nearer than this look alike in a small icon: about 36 degrees of hue, or a light and a dark tone of the same one
 
-  /** A number from 0 to 1, always the same for a text and very different for a similar one. */
+  /** A number from 0 to 1, always the same for a text and very different for a similar one. @param {string} text */
   function numberFrom(text) {
     let sum = 2166136261;
     for (const byte of new TextEncoder().encode(text)) sum = Math.imul(sum ^ byte, 16777619);
@@ -240,34 +241,40 @@
     return ((sum ^ (sum >>> 16)) >>> 0) / 2 ** 32;
   }
 
-  /** A name has as many colors as needed, one for each turn. The tone is added to the lightness of the theme's own text, so it fits every theme. */
+  /** A name has as many colors as needed, one for each turn. The tone is added to the lightness of the theme. @param {string} name @param {number} turn */
   const generate = (name, turn) => ({ hue: numberFrom(`hue ${turn} ${name}`) * 360, tone: numberFrom(`tone ${turn} ${name}`) * 0.22 - 0.08 });
+  /** @param {{ hue: number, tone: number }} one @param {{ hue: number, tone: number }} other */
   const distance = (one, other) => Math.hypot((one.tone - other.tone) * 0.6, 2 * CHROMA * Math.sin((one.hue - other.hue) * Math.PI / 360));
 
   /**
-   * The colors of all the layers of a repository. There is no list to choose from: each one is generated from the name, whatever its capitals.
+   * The colors of the layers of a repository, by name. There is no list to choose from: each one is generated from the name, whatever its capitals.
    * A name by itself cannot promise that two colors are easy to tell apart. So they are compared, and a layer too close to another takes the next
-   * color of its own name. The same names always give the same colors, in any order.
+   * color of its own name. The same names always give the same colors, in any order. A group never changes the colors of the ones before it.
+   * @param {...string[]} groups
    */
-  function paint(layers) {
-    const names = layers.map((layer) => ({ layer, key: label(layer).toLowerCase() })).sort(byKey);
+  function paint(...groups) {
+    /** @type {Map<string, { hue: number, tone: number }>} */
     const colors = new Map();
+    /** @param {{ hue: number, tone: number }} color */
     const room = (color) => Math.min(...[...colors.values()].map((other) => distance(color, other)));
-    const late = names.filter(({ layer, key }) => {
-      const first = generate(key, 0);
-      if (room(first) < CLOSE) return true;
-      colors.set(layer, first);
-      return false;
-    });
-    for (const { layer, key } of late) {
-      let best = { space: -1 };
-      // With very many layers nothing may be far enough from all the others: then the farthest of a hundred.
-      for (let turn = 1; turn <= 100 && best.space < CLOSE; turn += 1) {
-        const color = generate(key, turn);
-        const space = room(color);
-        if (space > best.space) best = { color, space };
+    for (const group of groups) {
+      const names = group.map((name) => ({ name, key: name.toLowerCase() }))
+        .sort((one, other) => (one.key < other.key || (one.key === other.key && one.name < other.name) ? -1 : 1));
+      const late = names.filter(({ name, key }) => {
+        const first = generate(key, 0);
+        if (room(first) < CLOSE) return true;
+        colors.set(name, first);
+        return false;
+      });
+      for (const { name, key } of late) {
+        let color = generate(key, 1);
+        // With very many layers nothing may be far enough from all the others: then the farthest of a hundred.
+        for (let turn = 2; turn <= 100 && room(color) < CLOSE; turn += 1) {
+          const next = generate(key, turn);
+          if (room(next) > room(color)) color = next;
+        }
+        colors.set(name, color);
       }
-      colors.set(layer, best.color);
     }
     return colors;
   }
@@ -276,8 +283,8 @@
 
   function colorOf(layer, layers) {
     const key = layers.join('\n');
-    if (painted.key !== key) painted = { key, colors: paint(layers) };
-    const color = COLORS && painted.colors.get(layer);
+    if (painted.key !== key) painted = { key, colors: paint(layers.map(label)) };
+    const color = COLORS && painted.colors.get(label(layer));
     return color ? `oklch(from var(--fgColor-muted) calc(l + ${color.tone.toFixed(3)}) ${CHROMA} ${color.hue.toFixed(1)})` : GRAY;
   }
 

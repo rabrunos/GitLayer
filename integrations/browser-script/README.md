@@ -21,7 +21,7 @@ The manager updates the script by itself from the same address. To update right 
 - **Layers button:** between Branches and Tags. Check a layer in it and its files appear together with the branch's, marked with an icon, in the file list and in the tree at the side. Only what you see changes. Clicking a name opens the layer by itself.
 - **Import:** the button next to each layer in that menu, and **Import all**, give the command that brings those files to a project of yours, ready to copy. You run it in the terminal, with [GitLayer](../../README.md#install) 0.2.0 or newer.
 - **Icons:** two sheets mean one layer, in its color. Three gray sheets mean more than one. A `+` means that the branch has files of its own there too. Hold the mouse over the icon to see the names.
-- **Colors:** each layer's color is generated from its name, whatever its capitals, and kept apart from the others of the repository, so that no two look alike. The same names always give the same colors. There is nothing to configure.
+- **Colors:** each layer's color is generated from its name, whatever its capitals, and kept apart from the others of the repository, to be easy to tell from each other. The same names always give the same colors. There is nothing to configure.
 - **Files of a layer:** open like any other file, with the branch and its layers still around them. The branch stays selected until you choose another one.
 - **A layer's own page:** the "commits ahead/behind" comparison, "Contribute" and the "Add a README" invitation go away. The Layers button shows how to import that layer.
 - **Branches:** layers have a section of their own, with the same columns and buttons as the others, and an entry in the side menu. They no longer count as branches.

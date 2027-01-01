@@ -4,11 +4,15 @@ const vscode = require('vscode');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { paint, nearest } = require('./colors');
 
 /**
  * @typedef {{ status: string, path: string }} Change
  * @typedef {{ name: string, active: boolean, selected: boolean, remotes: string[], interrupted: boolean, files: string[], staged: Change[], modified: Change[], hidden: { path: string }[] }} Layer
  * @typedef {{ layer: string, status: string }} Owned
+ * @typedef {{ layers: Set<string>, changed: Set<string>, statuses: Set<string> }} Folder
+ * @typedef {{ uri: vscode.Uri, status: number }} GitChange
+ * @typedef {{ HEAD?: { commit?: string }, indexChanges: GitChange[], workingTreeChanges: GitChange[], mergeChanges: GitChange[], untrackedChanges?: GitChange[], onDidChange: vscode.Event<void> }} GitState
  * @typedef {{ name: string, version: string | null, update: { commit: string, version: string | null } | null, error: string | null }} Checked
  * @typedef {{ version: string | null, update: { commit: string, version: string | null, files: Change[], yours: string[], joins: boolean, conflicts: string[], diff: string } | null }} Plan
  * @typedef {{ repository: Repository, name: string, commit: string, text: string }} Shown
@@ -20,15 +24,43 @@ const brought = path.join(__dirname, 'bin', exe);
 const built = path.join(__dirname, '..', '..', 'target', 'release', exe);
 /** How to run `git layer`: the program, and what comes before the other arguments. @type {[string, string[]]} */
 let program = ['git', ['layer']];
-const symbol = '⧉';
-/** @type {Record<string, [string, string]>} */
+// The mark comes before the letter, as in `❐M`: after it, VS Code puts one right against the other.
+const symbol = '❐';
+/** What happened to a file of a layer: its letter and color in the explorer, as in the Git extension. The first ones matter more to a folder. @type {Record<string, [string, string, string]>} */
 const looks = {
-  M: ['modified', 'gitDecoration.modifiedResourceForeground'],
-  A: ['new, staged', 'gitDecoration.addedResourceForeground'],
-  D: ['deleted', 'gitDecoration.deletedResourceForeground'],
+  U: ['conflict', '!', 'gitDecoration.conflictingResourceForeground'],
+  M: ['modified', 'M', 'gitDecoration.modifiedResourceForeground'],
+  T: ['type changed', 'T', 'gitDecoration.modifiedResourceForeground'],
+  A: ['new, staged', 'A', 'gitDecoration.addedResourceForeground'],
+  D: ['deleted', 'D', 'gitDecoration.deletedResourceForeground'],
 };
+/** In the Git extension: INDEX_DELETED and DELETED, which do not mark the folder. */
+const gone = [2, 6];
 /** @param {string} file */
 const key = file => process.platform === 'linux' ? path.normalize(file) : path.normalize(file).toLowerCase();
+
+/** Every folder between a file and the project, which has no mark of its own. @param {string} root @param {string} file */
+const above = (root, file) => {
+  const folders = [];
+  for (let folder = path.dirname(file); folder.length > root.length; folder = path.dirname(folder)) folders.push(folder);
+  return folders;
+};
+/** @param {Set<string>} one @param {Set<string>} other */
+const same = (one, other) => one.size === other.size && [...one].every(item => other.has(item));
+
+/**
+ * The layers that the remote has, from what Git already knows, without the network. They are the ones that GitHub shows.
+ * @param {string} refs
+ */
+const published = refs => {
+  /** @type {Map<string, string[]>} */
+  const remotes = new Map();
+  for (const ref of refs.split('\n').filter(Boolean)) {
+    const [remote = '', ...name] = ref.slice('refs/remotes/'.length).split('/layer/');
+    remotes.set(remote, [...remotes.get(remote) ?? [], name.join('/layer/')]);
+  }
+  return remotes.get('origin') ?? [...remotes.values()][0] ?? [];
+};
 
 const day = 24 * 60 * 60 * 1000;
 /** @param {string | null} old @param {string | null} next */
@@ -90,14 +122,31 @@ const choose = async context => {
 };
 
 class Repository {
-  /** @param {string} root @param {(moved: boolean) => void} changed `moved`: some file entered or left a layer */
-  constructor(root, changed) {
+  /**
+   * @param {string} root
+   * @param {string} git the program
+   * @param {GitState} state what the Git extension knows
+   * @param {(moved: boolean) => void} changed `moved`: some file entered or left a layer
+   */
+  constructor(root, git, state, changed) {
     this.root = root;
+    this.git = git;
+    this.state = state;
     this.changed = changed;
     /** @type {Layer[]} */
     this.layers = [];
     /** @type {Map<string, Owned>} */
     this.files = new Map();
+    /** The folders with something from layers. @type {Map<string, Folder>} */
+    this.folders = new Map();
+    /** @type {Map<string, vscode.ThemeColor>} */
+    this.colors = new Map();
+    /** The folders where the branch has files, in the commit that was read. @type {Set<string>} */
+    this.shared = new Set();
+    /** @type {string | undefined} */
+    this.commit = undefined;
+    /** The folders with changes of the branch. @type {Set<string>} */
+    this.touched = new Set();
     /** @type {vscode.Disposable[]} */
     this.disposables = [];
     /** @type {NodeJS.Timeout | undefined} */
@@ -108,13 +157,30 @@ class Repository {
     this.error = '';
   }
 
-  /** @param {string} gitPath */
-  async start(gitPath) {
-    const gitDir = (await run(gitPath, ['rev-parse', '--path-format=absolute', '--git-common-dir'], this.root)).trim();
+  async start() {
+    const gitDir = (await run(this.git, ['rev-parse', '--path-format=absolute', '--git-common-dir'], this.root)).trim();
     // Only what can change a layer: its context, the rules, the selected branch and the layer/* branches.
     this.watch(gitDir, '{HEAD,packed-refs,info/exclude,worktrees/**,refs/heads/layer/**,refs/remotes/*/layer/**}', () => true);
     this.watch(this.root, '**', file => this.files.has(key(file)));
-    await this.refresh();
+    this.disposables.push(this.state.onDidChange(() => this.follow()));
+    await Promise.all([this.refresh(), this.follow()]);
+  }
+
+  /** What the Git extension knows: the commit, which has the folders of the branch, and the changes, which it marks by itself. */
+  async follow() {
+    const { HEAD, indexChanges, workingTreeChanges, mergeChanges, untrackedChanges = [] } = this.state;
+    const changes = [...indexChanges, ...workingTreeChanges, ...mergeChanges, ...untrackedChanges].filter(change => !gone.includes(change.status));
+    const touched = new Set(changes.flatMap(change => above(this.root, key(change.uri.fsPath))));
+    const moved = !same(touched, this.touched);
+    this.touched = touched;
+    const commit = HEAD?.commit;
+    if (commit !== this.commit) {
+      this.commit = commit;
+      const folders = commit ? await run(this.git, ['ls-tree', '-r', '-d', '-z', '--name-only', commit], this.root).catch(() => '') : '';
+      if (this.commit !== commit) return; // another one came in the meantime
+      this.shared = new Set(folders.split('\0').filter(Boolean).map(folder => key(path.join(this.root, folder))));
+    } else if (!moved) return;
+    this.changed(false);
   }
 
   /** @param {string} folder @param {string} glob @param {(file: string) => boolean} matters */
@@ -143,7 +209,11 @@ class Repository {
   async read() {
     try {
       // --read-only: a background query never gets in the way of a command in the terminal.
-      const { layers } = /** @type {{ layers: Layer[] }} */ (JSON.parse(await layerCommand(this.root, 'status', '--json', '--read-only')));
+      const [answer, refs] = await Promise.all([
+        layerCommand(this.root, 'status', '--json', '--read-only'),
+        run(this.git, ['for-each-ref', '--format=%(refname)', 'refs/remotes/*/layer/**'], this.root),
+      ]);
+      const { layers } = /** @type {{ layers: Layer[] }} */ (JSON.parse(answer));
       // An on or off is in progress: keep what is on screen; its end triggers another read.
       this.error = '';
       if (!layers.some(layer => layer.interrupted)) {
@@ -154,12 +224,51 @@ class Repository {
           for (const file of layer.files) this.files.set(key(path.join(this.root, file)), { layer: layer.name, status: '' });
           for (const change of [...layer.staged, ...layer.modified]) this.files.set(key(path.join(this.root, change.path)), { layer: layer.name, status: change.status });
         }
+        this.folders = new Map();
+        for (const [file, { layer, status }] of this.files) {
+          for (const folder of above(this.root, file)) {
+            const found = this.folders.get(folder) ?? { layers: new Set(), changed: new Set(), statuses: new Set() };
+            found.layers.add(layer);
+            if (status) { found.changed.add(layer); found.statuses.add(status); }
+            this.folders.set(folder, found);
+          }
+        }
+        // The published layers choose first, so that a layer that only exists here never changes the color another one has on GitHub.
+        const known = published(refs);
+        const colors = paint(known, layers.map(layer => layer.name).filter(name => !known.includes(name)));
+        this.colors = new Map([...colors].map(([name, color]) => [name, new vscode.ThemeColor(nearest(color))]));
         this.changed(before.size !== this.files.size || [...this.files.keys()].some(file => !before.has(file)));
       }
     } catch (error) {
       this.error = reason(error);
       console.error('GitLayer:', error);
     }
+  }
+
+  /** The mark of a file or folder in the explorer. @param {string} place */
+  mark(place) {
+    const colored = vscode.workspace.getConfiguration('gitlayer').get('colors', false);
+    const file = this.files.get(place);
+    if (file) {
+      // Without a color, the file would have the gray of the ignored ones.
+      const [label, letter, color] = looks[file.status] ?? ['', '', 'foreground'];
+      return new vscode.FileDecoration(symbol + letter, `Layer ${file.layer}${label && ` (${label})`}`, colored ? this.colors.get(file.layer) : new vscode.ThemeColor(color));
+    }
+    const folder = this.folders.get(place);
+    if (!folder) return undefined;
+    // With changes of the branch inside, the dot and the color are Git's. A mark here would take its color away.
+    const touched = this.touched.has(place);
+    if (touched && vscode.workspace.getConfiguration('git').get('decorations.enabled', true)) return undefined;
+    const shared = touched || this.shared.has(place);
+    const layers = [...folder.layers];
+    const changed = [...folder.changed];
+    // More than one layer has no color, because it would be the one of only one of them.
+    const [only, another] = changed.length ? changed : layers;
+    const text = `${layers.length > 1 ? 'Layers' : 'Layer'} ${layers.join(', ')}${shared ? ' and files of the branch' : ''}${changed.length ? ` (changes in ${changed.join(', ')})` : ''}`;
+    const status = Object.keys(looks).find(letter => folder.statuses.has(letter));
+    const own = only && !another ? this.colors.get(only) : undefined;
+    const usual = status ? new vscode.ThemeColor(looks[status]?.[2] ?? 'foreground') : undefined;
+    return new vscode.FileDecoration(symbol + (changed.length ? '●' : shared ? '+' : ''), text, colored ? own : usual);
   }
 
   dispose() {
@@ -198,17 +307,17 @@ async function activate(context) {
   };
   const changed = () => { decorations.fire(undefined); show(); };
 
-  /** @param {{ rootUri: vscode.Uri }} opened */
+  /** @param {{ rootUri: vscode.Uri, state: GitState }} opened */
   const open = opened => {
     const root = opened.rootUri.fsPath;
     if (repositories.has(key(root))) return;
-    const repository = new Repository(root, moved => {
+    const repository = new Repository(root, git.git.path, opened.state, moved => {
       changed();
       // The Git extension does not notice changes in info/exclude and would keep showing the file as untracked.
       if (moved) git.getRepository(opened.rootUri)?.status();
     });
     repositories.set(key(root), repository);
-    ready.then(() => repository.start(git.git.path)).then(() => daily(repository)).catch(error => console.error('GitLayer:', error));
+    ready.then(() => repository.start()).then(() => daily(repository)).catch(error => console.error('GitLayer:', error));
   };
   /** @param {{ rootUri: vscode.Uri }} closed */
   const close = closed => {
@@ -359,12 +468,8 @@ async function activate(context) {
         if (uri.scheme !== 'file') return undefined;
         const file = key(uri.fsPath);
         for (const repository of repositories.values()) {
-          const owned = repository.files.get(file);
-          if (!owned) continue;
-          const [label, color] = looks[owned.status] ?? ['', 'foreground'];
-          const decoration = new vscode.FileDecoration(owned.status + symbol, `Layer ${owned.layer}${label && ` (${label})`}`, new vscode.ThemeColor(color));
-          decoration.propagate = owned.status !== '';
-          return decoration;
+          const made = repository.mark(file);
+          if (made) return made;
         }
         return undefined;
       },
@@ -372,6 +477,9 @@ async function activate(context) {
     git.onDidOpenRepository(open),
     git.onDidCloseRepository(close),
     vscode.window.onDidChangeActiveTextEditor(show),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('gitlayer.colors') || event.affectsConfiguration('git.decorations')) decorations.fire(undefined);
+    }),
     { dispose: () => { for (const repository of repositories.values()) repository.dispose(); } },
   );
   for (const repository of git.repositories) open(repository);
