@@ -7,13 +7,13 @@ A small extension with two jobs. Everything else stays in the terminal, with `gi
 
 ## Install from the folder
 
-There is nothing to package. Requires Node.js and Git in the PATH, like GitLayer itself.
+There is nothing to package. `git layer` must work in your terminal.
 
 1. In VS Code, open the command palette (`Ctrl+Shift+P`).
 2. Run **Developer: Install Extension from Location...**
 3. Choose the folder `integrations/vscode-extension` of this repository.
 
-VS Code uses the folder where it is. Do not move it or separate it from the repository: it calls the project's `src/cli.ts`. After updating the repository, run **Developer: Reload Window**.
+VS Code uses the folder where it is. Do not move it or separate it from the repository: when the repository has its own build in `target/release`, the extension uses that one. After updating the repository, run **Developer: Reload Window**.
 
 ## Limits
 

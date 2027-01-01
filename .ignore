@@ -4,3 +4,6 @@
 !/.claude/**
 !/tests/**
 !/benchmarks/**
+!/package.json
+!/package-lock.json
+!/tsconfig.json

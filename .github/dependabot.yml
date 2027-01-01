@@ -1,9 +1,10 @@
 # Security fixes come right away. Ordinary updates come once a month, in one pull request for each group,
-# and only a week after they were released.
+# and only a week after they were released. GitLayer has no dependencies: these are of its tests and of GitHub Actions.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    target-branch: layer/tests
     schedule:
       interval: monthly
     cooldown:
@@ -12,7 +13,7 @@ updates:
       development:
         patterns: ["*"]
     ignore:
-      # Follows the oldest Node.js that GitLayer accepts.
+      # Follows the oldest Node.js that the tests accept.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
     commit-message:

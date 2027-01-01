@@ -1,0 +1,36 @@
+name: Release
+
+# A tag such as v0.2.0 becomes a draft release, which a person reads and publishes.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Draft the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(target/release/git-layer.exe version)"
+          test "$version" = "GitLayer ${TAG#v}" || { echo "The tag is $TAG, and the program says $version"; exit 1; }
+          mkdir package
+          cp target/release/git-layer.exe LICENSE README.md package/
+          (cd package && 7z a -tzip ../git-layer-windows-x64.zip .)
+          sha256sum git-layer-windows-x64.zip | tee git-layer-windows-x64.zip.sha256
+          gh release create "$TAG" git-layer-windows-x64.zip git-layer-windows-x64.zip.sha256 --draft --verify-tag --title "GitLayer ${TAG#v}" --generate-notes

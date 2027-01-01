@@ -1,6 +1,14 @@
 # How it works
 
-GitLayer is a small program that calls the official Git. It does not implement objects, indexes, history, merges or commits: all of that is Git's. The code is in `src/core.ts` (what each operation does) and `src/cli.ts` (commands and messages), in TypeScript that Node.js runs directly, without a build or runtime dependencies.
+GitLayer is a small program that calls the official Git. It does not implement objects, indexes, history, merges or commits: all of that is Git's. It is written in Rust, with only the standard library: a single file of about 1.5 MB that Git finds by its name, `git-layer`, and runs when you type `git layer`. Nothing stays open.
+
+| File | What |
+| --- | --- |
+| `src/engine.rs` | What each operation does |
+| `src/main.rs` | Commands and messages |
+| `src/git.rs` | Running Git |
+| `src/files.rs` | Paths and disk access |
+| `src/json.rs` | The answer of `status --json` |
 
 ## A layer that is off
 
@@ -18,15 +26,18 @@ There is no state file. What GitLayer needs to remember is in places Git already
 | `skip-worktree` bit in the layer's index | Which files are hidden. |
 | A block in `.git/info/exclude` | Paths of the layers, so that `git add .` and `git status` ignore them. Your own rules there are kept. |
 | `hook.gitlayer` in the repository's configuration | Calls GitLayer after a branch switch. |
-| `layer-head`, `layer-busy`, `layer-commit` in the context | Last branch position seen, and marks of an operation in progress. |
+| `layer-head`, `layer-busy`, `layer-writing`, `layer-rules`, `layer-index`, `layer-commit`, `layer-base`, `layer-ignore` in the context | Last branch position seen, and marks of an operation in progress. |
+| `refs/gitlayer/<name>/edits` | Your edits from before the last update that ended in a conflict. `git log -g` on it shows the older ones. In a linked worktree, `worktrees/<id>` comes before `edits`. |
+| `refs/gitlayer/<name>/staged` | What was staged in the layer when its context went away, because you selected its branch. In a linked worktree, also because the worktree was deleted, and `worktrees/<id>` comes before `staged`. |
+| `.git/layers/.lock` | Empty. Held for an instant while `info/exclude` is written, so that two commands do not undo each other. |
 
-`off` removes all of it.
+`off` removes all of it, except the `refs/gitlayer` copies and the empty `.lock`. A normal `git push` does not send those copies, but `git push --mirror` does.
 
 ## It never stops being a branch
 
 Git does not let two worktrees select the same branch. That is why the layer's `HEAD` is detached: `git switch layer/<name>` works while the layer is on.
 
-When a `git layer` command finds pending changes, the context starts pointing at the branch. Git itself then refuses that switch, which would overwrite them. After the commit, `HEAD` is detached again. If the layer is on in several worktrees, only one of them points at the branch, and a commit first detaches the others, so that it never undoes their pending work.
+When a `git layer` command finds pending changes, it marks the branch as being bisected in the context, with Git's own files (`BISECT_LOG` and `BISECT_START`). Git then refuses that switch, which would overwrite the changes. The mark goes away when nothing is pending. `HEAD` points at the branch only during `git layer commit`.
 
 ## Following regular Git
 
@@ -43,19 +54,20 @@ The hook exists only while a layer is on. It uses the hooks that Git reads from 
 | `add` | `diff-files` and `ls-files` choose the paths, and one `git add` receives them all. |
 | `commit`, `diff`, `restore`, `log` | The same Git commands, with the terminal handed to them. |
 | Update with pending edits | `stash push`, `checkout`, `stash apply` and `stash drop`. |
+| Update that fails halfway | The index and `HEAD` from before go back, and `checkout-index -f` restores the files that Git had changed. |
 
 ## Interruption
 
-If the process dies halfway, a mark stays in the context and the layer refuses other commands. Running `on` or `off` again finishes the job. A partly written file is deleted only when its content is the exact beginning of the committed version; anything else is kept. During an update your edits are either on disk or in `git stash`, under a name of its own. If it died there, the next `on` gives them back, and `off` refuses until then. Edits that cannot come back, because something else is in their place, stay in the stash and the message says so.
+If the process dies halfway, a mark stays in the context and the layer refuses other commands. Running `on` or `off` again finishes the job. A file is taken for partly written, and replaced, only when Git was writing files and the content is the exact beginning of the committed version; anything else is kept. You can have cut a file like that yourself, so what it had stays in Git, and the message says how to see it. During an update your edits are either on disk or in `git stash`, under a name of its own. If it died there, the next `on` goes back to the commit from before, updates again and gives them back, and `off` refuses until then. Edits that cannot come back, because something else is in their place, stay in the stash and the message says so.
 
 ## Speed
 
-Measured on 29 December 2026 on Windows 11 with an Intel i7-9700KF, as the time of the whole command, including the start of Node.js. Median of 3. They are from before the branch switch hook existed.
+Measured on 1 January 2027 on Windows 11 with an Intel i7-9700KF and Git 2.56, as the time of the whole command. Median of 9, 9 and 5 repetitions. Almost all of it is Git working.
 
-| Files in the layer | `on` | `off` | `add` | `commit` |
-| ---: | ---: | ---: | ---: | ---: |
-| 10 | 0.49 s | 0.47 s | 0.58 s | 0.56 s |
-| 1,000 | 0.77 s | 0.80 s | 1.10 s | 1.05 s |
-| 10,000 | 2.43 s | 2.91 s | 5.52 s | 2.13 s |
+| Files in the layer | `on` | `off` | `add` | `commit` | `status` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0.38 s | 0.39 s | 0.39 s | 0.50 s | 0.20 s |
+| 1,000 | 0.62 s | 0.59 s | 0.73 s | 0.85 s | 0.25 s |
+| 10,000 | 2.12 s | 2.06 s | 4.77 s | 0.99 s | 0.37 s |
 
-Regular `git status` with a layer of 10,000 files on took 0.08 s.
+Regular `git status` with a layer of 10,000 files on took 0.08 s, measured on 29 December 2026.

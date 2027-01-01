@@ -31,7 +31,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: System, `git --version` and `node --version`.
-      placeholder: Windows 11, Git 2.56.1, Node.js 22.18
+      description: System, `git --version` and `git layer version`.
+      placeholder: Windows 11, Git 2.56.1, GitLayer 0.1.0
     validations:
       required: true

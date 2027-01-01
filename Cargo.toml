@@ -1,0 +1,18 @@
+[package]
+name = "gitlayer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Use Git branches as layers on top of the current branch"
+license = "MIT"
+repository = "https://github.com/rabrunos/GitLayer"
+publish = false
+
+[[bin]]
+name = "git-layer"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

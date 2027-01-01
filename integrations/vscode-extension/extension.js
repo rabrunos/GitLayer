@@ -1,7 +1,8 @@
 // Two jobs: show in the explorer which files belong to a layer, and choose the active layers.
-// All the work is done by `git layer` from this same repository. JavaScript because VS Code loads the folder without a build.
+// All the work is done by `git layer`. JavaScript because VS Code loads the folder without a build.
 const vscode = require('vscode');
 const { execFile } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 
 /**
@@ -10,7 +11,8 @@ const path = require('node:path');
  * @typedef {{ layer: string, status: string }} Owned
  */
 
-const cli = path.join(__dirname, '..', '..', 'src', 'cli.ts');
+// Built from this same repository; without it, the installed one.
+const built = path.join(__dirname, '..', '..', 'target', 'release', process.platform === 'win32' ? 'git-layer.exe' : 'git-layer');
 const symbol = '⧉';
 /** @type {Record<string, [string, string]>} */
 const looks = {
@@ -29,7 +31,7 @@ const run = (command, args, cwd) => new Promise((resolve, reject) => {
   });
 });
 /** @param {string} root @param {...string} args */
-const layerCommand = (root, ...args) => run('node', [cli, '--cwd', root, ...args], root);
+const layerCommand = (root, ...args) => fs.existsSync(built) ? run(built, ['--cwd', root, ...args], root) : run('git', ['layer', '--cwd', root, ...args], root);
 
 class Repository {
   /** @param {string} root @param {(moved: boolean) => void} changed `moved`: some file entered or left a layer */
