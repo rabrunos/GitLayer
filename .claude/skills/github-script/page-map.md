@@ -42,7 +42,7 @@ Classes with a suffix, such as `Box_3__YmizrJ` or `prc-Flash-Flash-q6HW0`, chang
 | File tree | `nav[aria-label="File Tree Navigation"] ul[role="tree"]`; item `li#<path>-item`. The items are not links: GitHub navigates by itself |
 | Open menus, such as the branch menu | In a portal outside `<main>`; items `li[role="menuitemradio"]` |
 | Button that closes the tree | `[data-testid="collapse-file-tree-button"]`. Below 1280 px it does not save a preference |
-| Title of a file | `h1[id*="file-name-id"]` |
+| Title of a file | `h1[id*="file-name-id"]`. A folder has none |
 | "Ahead/behind" comparison and "Contribute" | `[class*="BranchInfoBarContainer"]` |
 | "Add a README" (owner only) | Link `/new/<branch>?filename=README.md`; the box is a sibling of the one that holds the table |
 
@@ -93,8 +93,10 @@ All of them are `GET` requests to `github.com`, with `Accept: application/json` 
 - **Do not remove or replace GitHub's elements.** Hide them with an attribute or change only the text: React keeps a reference to each one, and may write the text again.
 - **Every change must be repeatable and reversible,** and must do nothing when it is already right. Otherwise the observer enters a loop.
 - **CSP:** external scripts and `eval` are blocked; inline styles and `data:` images are accepted. Do not use `innerHTML`.
-- **Colours and themes:** use the site's variables (`--fgColor-muted`, `--overlay-bgColor`, `--shadow-floating-small`, `--control-checked-bgColor-rest`). They follow every theme.
-- **The color of a layer** comes from its place in the sorted list: the golden angle from 55, in `oklch()`, with the lightness of `--fgColor-muted`, so it follows the theme. A browser without it shows the gray of the site.
+- **Colors, corners, letters and heights:** use the site's variables, never a fixed number or a copied class. Classes change their names in each version, and the variables do not. The boxes of the branch menu and of the green Code button use `--overlay-bgColor`, `--shadow-floating-small` and `--borderRadius-large`; also useful are `--borderRadius-medium`, `--text-body-size-medium` (14 px), `--text-body-size-small` (12 px), `--control-medium-size` (32 px) and `--control-minTarget-coarse` (44 px).
+- **The green Code button's box** is the model for ours: 14 px letters, the line before the last part goes from side to side, and the address is in a 32 px field with the copy button next to it. Measured on 2027-01-01.
+- **The color of a layer** comes from its name alone: one of twelve hues in `oklch()`, 30 degrees apart, with the lightness of `--fgColor-muted`, so it follows the theme. A browser without `oklch()` shows the gray of the site.
+- **The mark on GitHub's own rows** is an attribute of the `tr` and a `::after` in the style. Nothing is put inside the row, because React draws it again.
 - **`.octicon` forces `fill: currentColor`** and fills in the Lucide icon, which is only an outline.
 - **Background tabs:** `requestAnimationFrame` does not run until the tab is opened. An automatic test in a hidden tab looks broken because of that.
 
@@ -103,10 +105,11 @@ All of them are `GET` requests to `github.com`, with `Accept: application/json` 
 There is no automated test, because the page is GitHub's. Raise `@version`, then check on `rabrunos/GitLayer`:
 
 1. Main page at 1280, 800, 390 and 320 px, in the light and dark themes. On a phone, also "View all files".
-2. Check and uncheck layers; turn each setting off and on.
-3. `docs` and `docs/images`, going in and back without a reload. Layers must stay on screen while the page changes.
-4. A file of the branch and a file of a layer, opened from the list and from the tree, at 1280 and 390 px, also in a new tab and through Code and Blame: the branch stays selected. Choosing another branch or layer in the branch menu leaves it. Uncheck the layer of the open file.
-5. Import, from a layer and all of them: the command, the copy button and the text selected by hand. Paste it in a terminal once.
-6. A layer's own page, the branch menu, Commits, Branches, and Layers in the side menu. The copied `⋯` must open in place.
-7. A repository without layers: nothing may change.
-8. Signed in as the owner: pull request notice on the main page and in Pull requests, "Add a README", and a private repository.
+2. Check and uncheck layers; turn each setting off and on. Nothing may stay marked when no layer is checked.
+3. The four marks, in the list and in the tree: one layer, one layer and the branch, more than one, more than one and the branch. To have them all without changing a repository, add paths to the answer of `tree-list` in the test browser.
+4. `docs` and `docs/images`, going in and back without a reload. Layers must stay on screen while the page changes.
+5. A file of the branch and a file of a layer, opened from the list and from the tree, at 1280 and 390 px, also in a new tab and through Code and Blame: the branch stays selected. Choosing another branch or layer in the branch menu leaves it. Uncheck the layer of the open file.
+6. Import, from a layer and all of them: the command, the copy button and the text selected by hand. Paste it in a terminal once.
+7. A layer's own page, the branch menu, Commits, Branches, and Layers in the side menu. The copied `⋯` must open in place.
+8. A repository without layers: nothing may change.
+9. Signed in as the owner: pull request notice on the main page and in Pull requests, "Add a README", and a private repository.
