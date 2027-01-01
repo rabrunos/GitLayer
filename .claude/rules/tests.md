@@ -24,3 +24,4 @@ paths:
 | `updates.test.ts` | Updating under pending edits, conflicts, missing files |
 | `switching.test.ts` | The hook after a branch switch |
 | `worktrees.test.ts` | One layer in several worktrees |
+| `integrations.test.ts` | The colors, which the browser script and the VS Code extension must share |

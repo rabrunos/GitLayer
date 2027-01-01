@@ -7,7 +7,7 @@ paths:
 
 They show layers outside the terminal. They never repeat a rule of GitLayer: they ask it.
 
-The color of a layer is generated from its name, without its capitals, and compared with the other layers of the repository. There is no list of colors, and no name has a color reserved. It must be the same in every integration that shows it: `paint` in the browser script has the calculation, and changing it changes the colors people already know.
+The color of a layer is generated from its name, without its capitals, and compared with the other layers of the repository. There is no list of colors, and no name has a color reserved. It must be the same in every integration that shows it: `paint` has the calculation, with the same text in the browser script and in `colors.js` of the extension, and a test compares them. Changing it changes the colors people already know.
 
 ## Browser script
 
@@ -21,6 +21,10 @@ The color of a layer is generated from its name, without its capitals, and compa
 ## VS Code extension
 
 - Three jobs only: mark the files of layers, turn layers on and off, and bring the updates of imported layers. Do not add more without being asked.
+- Colors are off until the user turns on `gitlayer.colors`: VS Code colors the whole name, and the owner does not want the explorer full of color. Without them, the colors are the ones of Git.
+- Published layers choose their colors before the ones that are only on this computer, because GitHub only shows the published ones.
+- A mark is `❐` and one more character, before the letter. Where files of the branch changed, a folder has no mark of ours: Git's dot and color stay.
+- After a change in the colors, `node colors.js` writes the list in `package.json`.
 - It asks with `status --json --read-only`, `check --json` and `update --diff --json`, and runs `on`, `off` and `update --to`.
 - Without the user, it uses the network at most once a day, only for `https` and `ssh`, and the setting `gitlayer.checkForUpdates` turns that off. It speaks once for each version.
 - It never updates by itself: the user sees the diff and presses a button, and the commit in `--to` is the one of that diff.
