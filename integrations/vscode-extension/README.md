@@ -28,13 +28,13 @@ Turn on `gitlayer.colors` in the settings, and the name and the mark of every fi
 
 ## Install
 
-You need [Git](https://git-scm.com) 2.36 or newer, and nothing else: on Windows, `git layer` comes inside the extension.
+You need [Git](https://git-scm.com) 2.36 or newer, and nothing else: `git layer` comes inside the extension.
 
-1. Download `gitlayer-vscode-windows-x64.vsix` from the [latest release](https://github.com/rabrunos/GitLayer/releases/latest).
+1. Download `gitlayer-vscode-windows-x64.vsix` or `gitlayer-vscode-linux-x64.vsix` from the [latest release](https://github.com/rabrunos/GitLayer/releases/latest). In a window connected to WSL, a container or another computer, it is the Linux one, even when you are on Windows.
 2. In VS Code, open the command palette (`Ctrl+Shift+P`) and run **Extensions: Install from VSIX...**
 3. Choose the file.
 
-**If you already have GitLayer installed, the extension uses yours** and leaves the other alone. Without it, `git layer` also works in the terminals of VS Code, and only there. Nothing is installed on Windows, and your `PATH` does not change. To use it in other terminals, [install GitLayer](https://github.com/rabrunos/GitLayer#install).
+**If you already have GitLayer installed, the extension uses yours** and leaves the other alone. Without it, `git layer` also works in the terminals of VS Code, and only there. Nothing is installed in the system, and your `PATH` does not change. To use it in other terminals, [install GitLayer](https://github.com/rabrunos/GitLayer#install).
 
 ### From a clone of the repository
 
@@ -50,4 +50,4 @@ Run **Developer: Install Extension from Location...** and choose the folder `int
 - The daily check only uses `https` and `ssh` addresses, and never asks for a password. When an origin cannot be reached, it says nothing and tries again the next day.
 - When you and the author changed the same place of a file, the extension shows the diff, and `git layer update` in a terminal has the steps to join both.
 - Before you remove the extension, turn the layers off, unless you have GitLayer installed: without it, their files stay where they are, and Git does not show your edits in them.
-- Tested on Windows only. On other systems, [build GitLayer](https://github.com/rabrunos/GitLayer#install) first.
+- On Linux with an ARM processor, and on macOS, where nobody has tested it yet, [build GitLayer](https://github.com/rabrunos/GitLayer#install) first.

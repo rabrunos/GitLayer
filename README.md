@@ -21,7 +21,7 @@ git layer on ai                      # and comes back
 - **Several at once.** Each layer has its own history, and you choose which ones are on.
 - **Your files come first.** GitLayer never overwrites a file of yours to put a layer in place.
 
-> **Experimental.** It works in daily use, but it is young and was only tested on Windows. Read the [known limitations](docs/limitations.md) before using it in an important project, and commit to your layers often.
+> **Experimental.** It works in daily use, but it is young. It runs on Windows and Linux, and nobody has tested it on macOS yet. Read the [known limitations](docs/limitations.md) before using it in an important project, and commit to your layers often.
 
 ## See it on this page
 
@@ -41,13 +41,28 @@ With GitLayer installed, `git layer on tests` does the same in the folder of you
 
 You need [Git](https://git-scm.com) 2.36 or newer. With 2.54 or newer, the files of a layer also come back by themselves after a branch switch. GitLayer is one small program, with nothing else to install.
 
+### Windows
+
 1. Download `git-layer-windows-x64.zip` from the [latest release](https://github.com/rabrunos/GitLayer/releases/latest).
 2. Extract `git-layer.exe` to a folder of its own, such as `%LOCALAPPDATA%\GitLayer`.
 3. Add that folder to your `PATH`: open **Edit environment variables for your account** from the Start menu, choose **Path**, **Edit**, **New**, and paste its full path.
 
+### Linux
+
+In a terminal:
+
+```sh
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/rabrunos/GitLayer/releases/latest/download/git-layer-linux-x64.tar.gz | tar -xz -C ~/.local/bin git-layer
+```
+
+It is the same program for every distribution with an x64 processor, also inside WSL and containers. Some distributions only look in `~/.local/bin` after you log in again. Ubuntu 22.04 and Debian 11 come with an older Git: see how to get a [newer one](https://git-scm.com/install/linux).
+
+### After that
+
 Open a new terminal and run `git layer help`. Git finds the program by its name and runs it only when you type the command: nothing stays open.
 
-To update, replace the file. To remove GitLayer, first run `git layer off` for each layer that is on, and then delete the folder.
+To update, replace the file. To remove GitLayer, first run `git layer off` for each layer that is on, and then delete the program.
 
 With [Rust](https://rust-lang.org) 1.89 or newer, you can also build it yourself: `cargo install --path . --locked` in a clone of this repository.
 
@@ -72,7 +87,7 @@ The [guide](docs/guide.md) covers moving files out of the main branch, sharing l
 ## See your layers outside the terminal
 
 - **On GitHub**, on computers and phones: a [browser script](integrations/browser-script/README.md) shows the files of your layers together with the branch. It only shows, and never changes anything.
-- **In VS Code**: an [extension](integrations/vscode-extension/README.md) marks the files and folders of layers, turns layers on and off with a click, and says when an imported layer has an update. On Windows it already comes with GitLayer.
+- **In VS Code**: an [extension](integrations/vscode-extension/README.md) marks the files and folders of layers, turns layers on and off with a click, and says when an imported layer has an update. It already comes with GitLayer.
 
 ## Learn more
 
