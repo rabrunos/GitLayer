@@ -24,6 +24,15 @@ Read `docs/how-it-works.md` before a change here. These are promises to the user
 - An interrupted `on` or `off` finishes when run again, without losing anything. When adding a step, ask: what is on disk if the process dies right here?
 - The stash belongs to the user, and another terminal may be using it. Find an entry by its commit, never by its position, and check which one left.
 
+## Imported layers
+
+- Only `import`, `check` and `update` use the network. `status` never does.
+- Nothing is updated without the user confirming it, or asking for an exact commit with `--to`. What is applied is what was shown.
+- An update prepares everything in objects and moves the branch in one step. What the user did in the layer stays: when Git cannot join both, nothing changes and the message has the commands.
+- The origin is in the commit of the import, in `GitLayer-*` trailers, without a user, a password or a path of this computer. Nothing goes to the configuration.
+- `.gitlayer` at the root of a layer is only read from the branch. In the project, a file with that name belongs to the user: no command writes, hides or deletes it.
+- File names, versions, trailers and diffs come from another person: they do not go to the terminal without `plain`, nor to a command as an option.
+
 ## Code
 
 - Rust with only the standard library. A new dependency needs the owner's approval.
