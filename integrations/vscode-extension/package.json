@@ -2,7 +2,7 @@
   "name": "gitlayer",
   "displayName": "GitLayer",
   "description": "Shows which files belong to a GitLayer layer, turns layers on or off, and brings updates of imported layers",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "rabrunos",
   "license": "MIT",
   "private": true,
