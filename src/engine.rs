@@ -1572,6 +1572,10 @@ impl GitLayer {
 
     pub fn create(&self, given: Option<&str>) -> Result<String> {
         let name = layer_name(given)?;
+        // Git makes the branch, but `git layer on` cannot make the context of a layer with this name.
+        if name == "@" {
+            return fail("A layer cannot be named @.");
+        }
         if self.tips.contains_key(&name) {
             return fail(format!("Layer {name} already exists."));
         }
