@@ -2,7 +2,7 @@
 
 What has already been checked on the site, so that nobody has to find it out again. All of this is internal to GitHub and can change without notice. When you learn something new or find a difference, fix it here together with the script.
 
-Checked on 2026-12-29 with the public repository `rabrunos/GeppIO`, signed out, in Edge 159. What only appears to the owner was seen in screenshots.
+Checked on 2026-12-29 and 2027-01-01 with public repositories, signed out, in Edge 159. Use `rabrunos/GitLayer`, which has layers of its own. What only appears to the owner was seen in screenshots.
 
 ## Widths
 
@@ -39,7 +39,8 @@ Classes with a suffix, such as `Box_3__YmizrJ` or `prc-Flash-Flash-q6HW0`, chang
 | File table | `table[aria-labelledby="folders-and-files"]` |
 | Row | `tr.react-directory-row`; a folder has `.icon-directory`; name in `a.Link--primary[title]` |
 | "View all files" on phones | Rows with `truncate-for-mobile`; pressing it only removes that class, and no element is created or removed |
-| File tree | `nav[aria-label="File Tree Navigation"] ul[role="tree"]`; item `li#<path>-item` |
+| File tree | `nav[aria-label="File Tree Navigation"] ul[role="tree"]`; item `li#<path>-item`. The items are not links: GitHub navigates by itself |
+| Open menus, such as the branch menu | In a portal outside `<main>`; items `li[role="menuitemradio"]` |
 | Button that closes the tree | `[data-testid="collapse-file-tree-button"]`. Below 1280 px it does not save a preference |
 | Title of a file | `h1[id*="file-name-id"]` |
 | "Ahead/behind" comparison and "Contribute" | `[class*="BranchInfoBarContainer"]` |
@@ -87,21 +88,25 @@ All of them are `GET` requests to `github.com`, with `Accept: application/json` 
 - **React takes over late.** The HTML arrives ready, but React only takes control 0.2 to 0.8 s later, even after the `load` event, and then draws its part again. Whatever was added before is lost. The script adds its elements right away and puts them back in the same frame, before anything is painted, so nothing flickers.
 - **Two kinds of navigation.** Folders and files change without loading the page; opening Branches from the main page loads it again. The address changes before the content does, so the list itself has to say which folder it shows.
 - **Opening a page without reloading:** `history.pushState({usr: null, key, idx})` followed by a `popstate` event. It works between branches too, and extra address parameters are kept. The script uses `?gitlayer=main` in the files of a layer to remember which branch is around them.
+- **GitHub's own links lose `?gitlayer=`**: its file tree, the Code and Blame tabs of a file, and a link opened in a new tab, where only `document.referrer` still has it. `stayOver()` puts it back, so the branch stays selected.
+- **The branch menu keeps the parameters and loads the whole page.** Choosing another branch has to take `?gitlayer=` away, and what the script knows about the click is gone by then: it goes through `sessionStorage`.
 - **Do not remove or replace GitHub's elements.** Hide them with an attribute or change only the text: React keeps a reference to each one, and may write the text again.
 - **Every change must be repeatable and reversible,** and must do nothing when it is already right. Otherwise the observer enters a loop.
 - **CSP:** external scripts and `eval` are blocked; inline styles and `data:` images are accepted. Do not use `innerHTML`.
 - **Colours and themes:** use the site's variables (`--fgColor-muted`, `--overlay-bgColor`, `--shadow-floating-small`, `--control-checked-bgColor-rest`). They follow every theme.
+- **The color of a layer** comes from its place in the sorted list: the golden angle from 55, in `oklch()`, with the lightness of `--fgColor-muted`, so it follows the theme. A browser without it shows the gray of the site.
 - **`.octicon` forces `fill: currentColor`** and fills in the Lucide icon, which is only an outline.
 - **Background tabs:** `requestAnimationFrame` does not run until the tab is opened. An automatic test in a hidden tab looks broken because of that.
 
 ## Check before publishing
 
-There is no automated test, because the page is GitHub's. Raise `@version`, then check on `rabrunos/GeppIO`:
+There is no automated test, because the page is GitHub's. Raise `@version`, then check on `rabrunos/GitLayer`:
 
 1. Main page at 1280, 800, 390 and 320 px, in the light and dark themes. On a phone, also "View all files".
 2. Check and uncheck layers; turn each setting off and on.
-3. `src` and `src/geppio-runtime`, going in and back without a reload. Layers must stay on screen while the page changes.
-4. A file of the branch and a file of a layer, opened from the list and from the tree, at 1280 and 390 px. Uncheck the layer of the open file.
-5. A layer's own page, the branch menu, Commits, Branches, and Layers in the side menu. The copied `⋯` must open in place.
-6. A repository without layers, and a tag: nothing may change.
-7. Signed in as the owner: pull request notice on the main page and in Pull requests, "Add a README", and a private repository.
+3. `docs` and `docs/images`, going in and back without a reload. Layers must stay on screen while the page changes.
+4. A file of the branch and a file of a layer, opened from the list and from the tree, at 1280 and 390 px, also in a new tab and through Code and Blame: the branch stays selected. Choosing another branch or layer in the branch menu leaves it. Uncheck the layer of the open file.
+5. Import, from a layer and all of them: the command, the copy button and the text selected by hand. Paste it in a terminal once.
+6. A layer's own page, the branch menu, Commits, Branches, and Layers in the side menu. The copied `⋯` must open in place.
+7. A repository without layers: nothing may change.
+8. Signed in as the owner: pull request notice on the main page and in Pull requests, "Add a README", and a private repository.
