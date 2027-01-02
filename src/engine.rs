@@ -57,6 +57,8 @@ pub struct OnResult {
 pub struct AddResult {
     pub updated: usize,
     pub added: Vec<String>,
+    /// Files of the user that were in the place of hidden ones of the layer, and are now the layer's.
+    pub replaced: Vec<String>,
     /// Files that the layer does not have any more, because they are not on disk.
     pub deleted: Vec<String>,
     /// Some of them were in conflict, and only the copy of the edits has the version of the user.
@@ -3385,6 +3387,7 @@ impl GitLayer {
             }
         }
         let hidden: HashSet<&String> = layer.files.hidden.iter().collect();
+        let (over, added): (Vec<String>, Vec<String>) = free.iter().cloned().partition(|file| names.contains(&fold(file)));
         let shown: Vec<String> = selected.iter().filter(|file| hidden.contains(file)).cloned().collect();
         // Git reads the files between the two looks at the project. If it changed there, they can be the ones of another branch.
         let staged = staged.iter().filter(|[change, _]| !change.ends_with(['D', 'U'])).map(|[change, file]| (file.clone(), staged_content(change))).collect();
@@ -3415,10 +3418,10 @@ impl GitLayer {
         }
         self.warn_of_replaced(at, before)?;
         let overruled = self.overruled(&free)?;
-        let updated = own.len() - deleted.len();
+        let updated = own.len() - deleted.len() + over.len();
         // The update had deleted these: there is no version of the layer to bring back.
         deleted.retain(|file| !conflicts.iter().any(|item| item.deleted && item.path == *file));
-        Ok(AddResult { updated, added: free, deleted, solved, absent, unfinished, in_the_way, skipped, empty, overruled })
+        Ok(AddResult { updated, added, replaced: over, deleted, solved, absent, unfinished, in_the_way, skipped, empty, overruled })
     }
 
     /// Takes these files from disk to the index. `shown` were hidden, and a folder is in the place of the `replaced` ones.
@@ -3537,7 +3540,7 @@ impl GitLayer {
         self.refuse_taken(at, |_| true)?;
         self.refuse_deleted(at, args)?;
         let exposed = self.exposed(at)?;
-        let mut before = HashMap::new();
+        let (mut before, mut gone) = (HashMap::new(), HashSet::new());
         if commits_from_disk(args) {
             if let Some(item) = self.conflicts(at).iter().find(|item| item.missing) {
                 return fail(format!(
@@ -3549,6 +3552,7 @@ impl GitLayer {
             let of = |gone: bool| changed.as_chunks::<2>().0.iter().filter(move |[status, _]| (status == "D") == gone).map(|[_, file]| file);
             let staged = self.staged_contents(at, &of(true).chain(of(false)).collect())?;
             before = self.at_risk(at, staged, &of(true).collect(), &of(false).collect())?;
+            gone = of(true).cloned().collect();
         }
         self.same_project(&self.layers[at].files.visible, "Nothing was committed; run this again.")?;
         // The commit hooks of the project run with the layer as their repository. To it, the files of the project are new
@@ -3586,6 +3590,7 @@ impl GitLayer {
         files::remove(&base)?;
         if head != self.layers[at].head {
             self.warn_of_mixed(at, &head, &copy)?;
+            self.warn_of_deleted(at, &head, &gone)?;
         }
         files::remove(&copy)?;
         (self.layers[at].head, self.layers[at].attached) = (head, false);
@@ -3629,6 +3634,25 @@ impl GitLayer {
             preview(&mixed),
             literal_list(mixed.iter().filter(|file| had.contains(*file)))
         ));
+        Ok(())
+    }
+
+    /// To `git commit -a`, a file that is not on disk was deleted by the user. Git can have taken it away, as `git merge --abort`
+    /// does. `gone`: what was not on disk before the commit.
+    fn warn_of_deleted(&self, at: usize, head: &str, gone: &HashSet<String>) -> Result<()> {
+        if gone.is_empty() {
+            return Ok(());
+        }
+        let ActiveLayer { name, head: old, .. } = &self.layers[at];
+        let mut deleted = self.repo.git(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=D", "-z", old, head]).run()?.list();
+        deleted.retain(|file| gone.contains(file));
+        if !deleted.is_empty() {
+            warn(&format!(
+                "Deleted from the layer, because they are not on disk: {}\n  To bring them back: git layer restore {name} --source={old} --staged --worktree {}",
+                preview(&deleted),
+                literal_list(&deleted)
+            ));
+        }
         Ok(())
     }
 

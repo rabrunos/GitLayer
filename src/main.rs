@@ -969,6 +969,9 @@ fn run() -> Result<i32> {
             if !result.added.is_empty() {
                 say(&format!("  New in the layer: {}", engine::preview(&result.added)));
             }
+            if !result.replaced.is_empty() {
+                say(&format!("  Replaced in the layer, with files of yours that were in their place: {}", engine::preview(&result.replaced)));
+            }
             if !result.deleted.is_empty() {
                 say(&format!("  Deleted from the layer, because they are not on disk: {}", engine::preview(&result.deleted)));
                 say(&format!("  To bring them back: git layer restore {shown} --staged --worktree {}", literal_list(&result.deleted)));
