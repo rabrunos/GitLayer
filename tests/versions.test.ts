@@ -125,7 +125,7 @@ test('version gives the layer a version in a commit of its own, and what is pend
   seed(f, 'ai', { 'a.md': 'a\n', 'b.md': 'b\n' });
   f.git(['remote', 'add', 'origin', 'https://example.invalid/mine']);
   assert.match(f.layer(['version', 'ai']), /^ai: no version\n.*git layer version ai 1\.0\.0\n$/);
-  assert.equal(f.layer(['version', 'ai', '1.0.0']), 'ai: version 1.0.0, in a commit of its own\n  To publish it: git push origin layer/ai\n');
+  assert.equal(f.layer(['version', 'ai', '1.0.0']), 'ai: version 1.0.0, in a commit of its own\n  To publish it: git layer push ai\n');
   f.write('a.md', 'staged\n');
   f.layer(['add', 'ai', 'a.md']);
   f.write('b.md', 'edited\n');

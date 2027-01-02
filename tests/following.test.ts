@@ -8,7 +8,7 @@ import { before, elsewhere, fixture, inRepo, otherRepository, seed, snapshot, st
 const about = (version: string): string => `[layer]\n\tversion = ${version}\n`;
 const WHO = ['-c', 'user.name=Author', '-c', 'user.email=author@example.invalid'];
 
-interface Project { url: string; folder: string; publish(files: Record<string, string | null>, layer?: string): string }
+interface Project { url: string; folder: string; publish(files: Record<string, string | null>, layer?: string, message?: string): string }
 /** Another project, at an address that Git reaches with a command in the place of ssh. */
 function project(f: Fixture, layers: Record<string, Record<string, string>>, format = 'sha1', name = 'templates'): Project {
   const container = dirname(f.root);
@@ -20,7 +20,7 @@ function project(f: Fixture, layers: Record<string, Record<string, string>>, for
   const git = (...args: string[]): string => f.git([...WHO, ...args], { cwd: folder });
   return {
     url: `ssh://git@example.invalid/${name}`, folder,
-    publish(files, layer = 'ai') {
+    publish(files, layer = 'ai', message = 'Something new') {
       git('switch', '-q', `layer/${layer}`);
       for (const [path, text] of Object.entries(files)) {
         if (text === null) rmSync(join(folder, path));
@@ -30,7 +30,7 @@ function project(f: Fixture, layers: Record<string, Record<string, string>>, for
         }
       }
       git('add', '-A');
-      git('commit', '--allow-empty', '-q', '-m', 'Something new');
+      git('commit', '--allow-empty', '--allow-empty-message', '-q', '-m', message);
       const commit = git('rev-parse', 'HEAD').trim();
       git('switch', '-q', 'main');
       return commit;
@@ -41,7 +41,7 @@ function project(f: Fixture, layers: Record<string, Record<string, string>>, for
 interface Checked {
   name: string; version: string | null; imported: string; error: string | null;
   source: { address: string | null; branch: string; commit: string } | null;
-  update: { commit: string; version: string | null } | null;
+  update: { commit: string; version: string | null; commits: { commit: string; date: string; title: string }[]; whole: boolean } | null;
 }
 const check = (f: Fixture, name = 'ai'): Checked => {
   const found = (JSON.parse(f.layer(['check', '--json'])) as { layers: Checked[] }).layers.find(layer => layer.name === name);
@@ -84,16 +84,17 @@ test('check says which imported layers have something new, and one that does not
   const left = everything(f);
   const lines = f.layer(['check']).split('\n');
   const day = imported.slice(0, 10);
+  const [date = ''] = f.git(['log', '-1', '--format=%cI', commit], { cwd: first.folder }).trim().split('\n');
   const of = (name: string): string[] => { const at = lines.findIndex(line => line.startsWith(`${name}: `)); return lines.slice(at, at + 3); };
-  assert.deepEqual(of('ai').slice(0, 2), ['ai: update available, 1.0.0 -> 1.2.0', `  imported on ${day} from ${first.url} (layer/ai)`]);
-  assert.equal(of('tests')[0], 'tests: new commits, still version 1.1.0');
+  assert.deepEqual(of('ai'), [`ai: 1 new commit, on ${date.slice(0, 10)}, version 1.0.0 -> 1.2.0`, `  imported on ${day} from ${first.url} (layer/ai)`, '  - Something new']);
+  assert.match(of('tests')[0] ?? '', /^tests: 1 new commit, on [\d-]{10}$/, 'the version is the same');
   assert.equal(of('scripts')[0], 'scripts: up to date, version 2.0.0');
   assert.match(of('docs')[0] ?? '', /^docs: could not be checked\. ./);
   assert.match(of('gone')[0] ?? '', /^gone: could not be checked\. The branch layer\/gone is not there any more\.$/);
   assert.deepEqual(of('local'), ['local: imported from a folder of this computer, version 1.0.0', `  imported on ${day} (layer/ai)`, '  To see if it has something new: git layer update local --from <folder>']);
   assert.equal(lines.some(line => line.startsWith('mine')), false, 'this one was not imported');
   assert.equal(lines.at(-2), 'To see the changes and update: git layer update <name>');
-  assert.deepEqual(check(f), { name: 'ai', version: '1.0.0', imported, source: known, update: { commit, version: '1.2.0' }, error: null });
+  assert.deepEqual(check(f), { name: 'ai', version: '1.0.0', imported, source: known, update: { commit, version: '1.2.0', commits: [{ commit, date, title: 'Something new' }], whole: true }, error: null });
   assert.equal(known?.address, first.url);
   assert.notEqual(check(f, 'docs').error, null);
   assert.deepEqual([check(f, 'local').source?.address, check(f, 'local').update], [null, null]);
@@ -120,7 +121,8 @@ for (const format of ['sha1', 'sha256']) for (const on of [true, false]) test(`u
   // Without a person to answer, it only shows.
   const asked = f.layer(['update', 'ai'], { ok: false });
   assert.equal(asked.status, 1);
-  assert.equal(asked.stdout, `ai: 1.0.0 -> 1.1.0 (commit ${seen.slice(0, 7)})\n  changed  a.md\n  added    dir/new.md\n  removed  old.md\n`);
+  const day = f.git(['log', '-1', '--format=%cI', seen], { cwd: other.folder }).slice(0, 10);
+  assert.equal(asked.stdout, `ai: 1 new commit, on ${day}, version 1.0.0 -> 1.1.0 (commit ${seen.slice(0, 7)})\n  - Something new\n  changed  a.md\n  added    dir/new.md\n  removed  old.md\n`);
   assert.equal(asked.stderr, `Nothing was changed. To bring exactly this: git layer update ai --to ${seen}\n`);
   const diff = f.layer(['update', 'ai', '--diff']);
   assert.match(diff, /-one\n\+two\n/);
@@ -223,7 +225,7 @@ test('when only the version is in conflict, the one of the author stays', { skip
   const seen = other.publish({ '.gitlayer': about('1.1.0'), 'a.md': 'two\n' });
   assert.equal(check(f).version, '1.0.0', 'the one that was imported');
   const said = f.layer(['update', 'ai', '--to', seen]);
-  assert.match(said, /^ai: 1\.0\.0 -> 1\.1\.0 [^\n]*\n {2}changed {2}a\.md\nYou had given it version 1\.0\.1\. The one of the author takes its place\.\nai: updated to 1\.1\.0\n$/);
+  assert.match(said, /^ai: new commits, version 1\.0\.0 -> 1\.1\.0 [^\n]*\n {2}changed {2}a\.md\nYou had given it version 1\.0\.1\. The one of the author takes its place\.\nai: updated to 1\.1\.0\n$/);
   assert.deepEqual([show(f, '.gitlayer'), show(f, 'a.md')], [about('1.1.0'), 'two\n']);
   assert.equal(f.layer(['version', 'ai']), 'ai: version 1.1.0\n');
 }));
@@ -300,6 +302,55 @@ for (const [when, place, run] of [['before the branch moves', 'update-ref -m', f
     assert.deepEqual(readdirSync(join(f.root, '.git')).filter(name => name.startsWith('gitlayer-')), [], 'the next command cleans');
   }));
 }
+
+test('check and update tell what the author did since the import, and the layers of the user do not count', { skip: before(38) }, () => inRepo(f => {
+  const other = project(f, { ai: { 'a.md': '0\n' } });
+  f.layer(['import', other.url, 'ai', 'ai:later']);
+  f.layer(['on', 'ai']);
+  f.write('mine.md', 'mine\n');
+  f.layer(['add', 'ai', 'mine.md']);
+  f.layer(['commit', 'ai', '-m', 'Only mine']);
+  const titles = ['First', 'Second\nline\n\nAnd the rest', '\u001b[31mred\u202e', 'x'.repeat(200), '', 'Sixth'];
+  const shown = ['First', 'Second line', '\ufffd[31mred\ufffd', `${'x'.repeat(100)}...`, '(no message)', 'Sixth'].map(title => `  - ${title}`);
+  const commits = titles.map((title, at) => {
+    const commit = other.publish({ 'a.md': `${at + 1}\n` }, 'ai', title);
+    if (at === 1) f.layer(['update', 'later', '--to', commit]);
+    return commit;
+  });
+  const day = new Date().getFullYear();
+  const lines = f.layer(['check']).split('\n');
+  const of = (name: string): string[] => lines.slice(lines.findIndex(line => line.startsWith(`${name}: `)));
+  assert.match(of('ai')[0] ?? '', new RegExp(`^ai: 6 new commits, the last one on ${day}-\\d\\d-\\d\\d$`));
+  assert.deepEqual(of('ai').slice(2, 8), [...shown.slice(1).reverse(), '  and 1 more']);
+  // The same branch there, imported at two moments.
+  assert.match(of('later')[0] ?? '', /^later: 4 new commits, /);
+  assert.deepEqual(of('later').slice(2, 7), [...shown.slice(2).reverse(), '']);
+  assert.deepEqual([check(f).update?.commits.map(item => item.commit), check(f).update?.whole], [commits.toReversed(), true]);
+  const asked = f.layer(['update', 'ai'], { ok: false }).stdout.split('\n');
+  assert.match(asked[0] ?? '', /^ai: 6 new commits, the last one on .* \(commit [0-9a-f]{7}\)$/);
+  assert.deepEqual(asked.slice(1, 9), [...shown.toReversed(), '  changed  a.md', 'You also committed changes to mine.md. Git can join both.']);
+  f.layer(['update', 'ai', '--to', commits.at(-1) ?? '']);
+  assert.match(f.layer(['check']), /^ai: up to date$/m);
+}));
+
+test('when the history of the author does not reach the import, only the last commits are told, without a number', () => inRepo(f => {
+  const other = project(f, { ai: { 'a.md': '0\n' }, tests: { 't.md': '0\n' } });
+  f.layer(['import', other.url, 'ai', 'tests']);
+  // The author writes the history again.
+  const git = (...args: string[]): string => f.git([...WHO, ...args], { cwd: other.folder }).trim();
+  const again = git('commit-tree', 'layer/tests^{tree}', '-m', 'All in one');
+  git('update-ref', 'refs/heads/layer/ai', again);
+  // And sends more than what is asked for.
+  let many = git('rev-parse', 'layer/tests');
+  for (let at = 1; at <= 60; at++) many = git('commit-tree', 'layer/tests^{tree}', '-p', many, '-m', `Number ${at}`);
+  git('update-ref', 'refs/heads/layer/tests', many);
+  const said = f.layer(['check']);
+  assert.match(said, /^ai: new commits, the last one on .*\n {2}imported .*\n {2}The last ones there:\n {2}- All in one\n/);
+  assert.match(said, /\ntests: new commits, the last one on .*\n {2}imported .*\n {2}The last ones there:\n(?: {2}- Number (?:60|59|58|57|56)\n){5}\n/);
+  assert.deepEqual([check(f).update?.whole, check(f, 'tests').update?.whole, check(f).update?.commits.length], [false, false, 1]);
+  f.layer(['update', 'tests', '--to', many]);
+  assert.match(f.layer(['update', 'ai'], { ok: false }).stdout, /\n {2}The last ones there:\n {2}- All in one\n {2}removed {2}a\.md\n {2}added {4}t\.md\n/);
+}));
 
 /** A layer as GitLayer 0.2.0 imported it. */
 function olderImport(f: Fixture, other: Project): void {
