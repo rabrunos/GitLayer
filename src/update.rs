@@ -3,17 +3,20 @@
 //! The commit that brings files says where they came from, and the next one is its child. So to Git an update is a branch like
 //! any other, and it is joined with the commits of the user by an ordinary merge. Everything is ready before the branch moves.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
 use crate::engine::{ABOUT, FileChange, GitLayer, about_entry, version_at, version_in, version_question, with_about};
-use crate::git::{Git, Output, Repo, each};
-use crate::import::{self, BRANCH, COMMIT, FETCH, SOURCE, TREE, Workshop, public};
+use crate::git::{Git, Output, Repo, both, each};
+use crate::import::{self, BRANCH, COMMIT, FETCH, LAST, SOURCE, TREE, Workshop, public};
 use crate::{Result, fail, plain};
 
 /// How long an address has to answer, and to send the files.
 const ANSWER: Duration = Duration::from_secs(20);
 const SEND: Duration = Duration::from_secs(180);
+
+/// To say what the author did, without the files. An update with more than this is told by its last commits.
+const HISTORY: &str = "--depth=50";
 
 /// Where the files of a layer came from.
 pub struct Origin {
@@ -28,6 +31,12 @@ pub struct Origin {
     tree: Option<String>,
     /// The import is as GitLayer made it. In a changed one, such as by `git commit --amend`, there is work of the user.
     whole: bool,
+}
+
+impl Origin {
+    fn place(&self) -> Option<Place> {
+        Some((self.branch.clone()?, self.commit.clone()?))
+    }
 }
 
 /// The last import in the history of a layer. Nothing when it was not imported.
@@ -92,6 +101,24 @@ pub struct Checked {
 pub struct News {
     pub commit: String,
     pub version: Option<String>,
+    pub history: History,
+}
+
+/// What the author did, with the last commit first. Merges are not in it: they only join the others.
+#[derive(Clone, Default)]
+pub struct History {
+    pub commits: Vec<Change>,
+    /// These are all the commits after the one that was imported. If not, they are only the last ones: there are many more, or
+    /// the author wrote the history again.
+    pub whole: bool,
+}
+
+#[derive(Clone)]
+pub struct Change {
+    pub commit: String,
+    pub date: String,
+    /// The first line of the message, as the author wrote it.
+    pub title: String,
 }
 
 /// Asks the origins of all the imported layers, at the same time. One that does not answer does not stop the others.
@@ -108,16 +135,16 @@ pub fn check(core: &GitLayer) -> Result<Vec<Checked>> {
     let places: Vec<(usize, &String)> = addresses.iter().enumerate().collect();
     let answers = each(&places, |(place, address)| {
         let from_there = layers.iter().filter(|layer| layer.origin.address.as_ref() == Some(*address));
-        let wanted: Vec<(&str, &str)> = from_there.filter_map(|layer| Some((layer.origin.branch.as_deref()?, layer.origin.commit.as_deref()?))).collect();
+        let wanted: Vec<Place> = from_there.filter_map(|layer| layer.origin.place()).collect();
         look(&workshop, &place.to_string(), address, &wanted)
     });
-    let answers: HashMap<&String, Result<HashMap<String, News>>> = addresses.iter().zip(answers).collect();
+    let answers: HashMap<&String, Result<HashMap<Place, News>>> = addresses.iter().zip(answers).collect();
     for layer in &mut layers {
-        let (Some(address), Some(branch)) = (&layer.origin.address, &layer.origin.branch) else { continue };
+        let (Some(address), Some(place)) = (&layer.origin.address, layer.origin.place()) else { continue };
         match answers.get(address) {
-            Some(Ok(there)) => match there.get(branch) {
-                Some(news) => layer.news = Some(news.clone()).filter(|news| Some(&news.commit) != layer.origin.commit.as_ref()),
-                None => layer.error = Some(format!("The branch {branch} is not there any more.")),
+            Some(Ok(there)) => match there.get(&place) {
+                Some(news) => layer.news = Some(news.clone()).filter(|news| news.commit != place.1),
+                None => layer.error = Some(format!("The branch {} is not there any more.", place.0)),
             },
             Some(Err(crate::Error(message))) => layer.error = Some(message.clone()),
             None => {}
@@ -126,38 +153,66 @@ pub fn check(core: &GitLayer) -> Result<Vec<Checked>> {
     Ok(layers)
 }
 
-/// What these branches have at this address now. The version is only read when the commit is not the one that is known.
-fn look(workshop: &Workshop, place: &str, address: &str, wanted: &[(&str, &str)]) -> Result<HashMap<String, News>> {
+/// What happened after the commit that is known, in a repository that has only a part of the history.
+fn history<'a>(git: impl Fn(&[&str]) -> Git<'a>, known: Option<&str>, last: &str) -> Result<History> {
+    let mut whole = None;
+    if let Some(known) = known
+        && git(&["merge-base", "--is-ancestor", known, last]).offline().attempt()?.ok()
+    {
+        whole = Some(format!("{known}..{last}"));
+    }
+    let range = whole.as_deref().unwrap_or(last);
+    let ask = ["log", "-z", "--topo-order", "--no-merges", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x00%cI%x00%s", range, "--"];
+    let answer = git(&ask).offline().run()?;
+    let text = answer.text();
+    let fields: Vec<&str> = text.split('\0').collect();
+    let commits = fields.as_chunks::<3>().0.iter().map(|[commit, date, title]| Change {
+        commit: (*commit).to_owned(),
+        date: (*date).to_owned(),
+        title: (*title).to_owned(),
+    });
+    Ok(History { commits: commits.collect(), whole: whole.is_some() })
+}
+
+/// The branch where a layer came from, and the commit that it had.
+type Place = (String, String);
+
+/// What these branches have at this address now. The version and the history are only read when the commit is not the one that
+/// is known.
+fn look(workshop: &Workshop, place: &str, address: &str, wanted: &[Place]) -> Result<HashMap<Place, News>> {
     let answer = workshop.repo.git(import::question(address)).alone(ANSWER).attempt()?;
     if !answer.ok() {
         return fail(reason(&answer));
     }
     let there = import::layers_in(&answer);
-    let tip = |branch: &str| there.get(branch.strip_prefix("layer/")?);
     let mut found = HashMap::new();
-    let mut new = BTreeSet::new();
-    for (branch, known) in wanted {
-        let Some(commit) = tip(branch) else { continue };
-        found.insert((*branch).to_owned(), News { commit: commit.clone(), version: None });
+    let mut new: BTreeMap<&str, Vec<&Place>> = BTreeMap::new();
+    for from in wanted {
+        let (branch, known) = from;
+        let Some(commit) = branch.strip_prefix("layer/").and_then(|name| there.get(name)) else { continue };
+        found.insert(from.clone(), News { commit: commit.clone(), version: None, history: History::default() });
         if commit != known {
-            new.insert(*branch);
+            new.entry(branch).or_default().push(from);
         }
     }
     if let Some(commit) = there.values().next().filter(|_| !new.is_empty()) {
         workshop.make(place, commit)?;
-        let specs: Vec<String> = new.iter().enumerate().map(|(at, branch)| format!("+refs/heads/{branch}:refs/heads/{at}")).collect();
+        let specs: Vec<String> = new.keys().enumerate().map(|(at, branch)| format!("+refs/heads/{branch}:refs/heads/{at}")).collect();
         // The file with the version is a small one.
-        let fetch: Vec<&str> = FETCH.into_iter().chain(["--filter=blob:limit=16k", "--", address]).chain(specs.iter().map(String::as_str)).collect();
+        let fetch: Vec<&str> = FETCH.into_iter().chain([HISTORY, "--filter=blob:limit=1k", "--", address]).chain(specs.iter().map(String::as_str)).collect();
         let answer = workshop.git(place, &[], &fetch).alone(SEND).attempt()?;
         if !answer.ok() {
             return fail(reason(&answer));
         }
-        for (at, branch) in new.iter().enumerate() {
+        for (at, layers) in new.values().enumerate() {
             let arrived = format!("refs/heads/{at}");
             let ask = version_question(&arrived);
             let version = version_in(&workshop.git(place, &[], &ask.each_ref().map(String::as_str)).offline().attempt()?);
             let commit = workshop.git(place, &[], &["rev-parse", "--verify", &arrived]).run()?.line();
-            found.insert((*branch).to_owned(), News { commit, version });
+            for from in layers {
+                let history = history(|args| workshop.git(place, &[], args), Some(&from.1), &commit)?;
+                found.insert((*from).clone(), News { commit: commit.clone(), version: version.clone(), history });
+            }
         }
     }
     Ok(found)
@@ -180,6 +235,8 @@ pub struct Request<'a> {
     pub to: Option<&'a str>,
     /// Somebody can type a password.
     pub person: bool,
+    /// The user is going to read what the author did.
+    pub told: bool,
 }
 
 /// An update that is ready. Nothing changed yet.
@@ -274,11 +331,24 @@ pub fn prepare(core: &GitLayer, ask: &Request) -> Result<Option<Plan>> {
     workshop.open(&wanted)?;
     let fetch = |what: &str| -> Result<bool> {
         let spec = format!("+{what}:refs/heads/0");
-        let args: Vec<&str> = FETCH.into_iter().chain(["--", &address, &spec]).collect();
+        let args: Vec<&str> = FETCH.into_iter().chain([LAST, "--", &address, &spec]).collect();
         Ok(reach(workshop.there(&[], &args), SEND)?.ok())
     };
-    // Some servers only give the last commit, and only by the name of its branch.
-    let brought = (ask.to.is_some() && fetch(&wanted)?) || (last.is_some() && fetch(&format!("refs/heads/{branch}"))?);
+    // The files come without the history. What tells it goes to another place, and never asks for a password.
+    let tell = || -> Result<History> {
+        workshop.make("told", &wanted)?;
+        let spec = format!("+refs/heads/{branch}:refs/heads/0");
+        let args: Vec<&str> = FETCH.into_iter().chain([HISTORY, "--filter=blob:none", "--", &address, &spec]).collect();
+        workshop.git("told", &[], &args).alone(ANSWER).run()?;
+        history(|args| workshop.git("told", &[], args), origin.commit.as_deref(), &wanted)
+    };
+    let (told, brought) = both(
+        // An update does not depend on it.
+        || if ask.told && origin.commit.as_ref() != Some(&wanted) { tell().unwrap_or_default() } else { History::default() },
+        // Some servers only give the last commit, and only by the name of its branch.
+        || Ok((ask.to.is_some() && fetch(&wanted)?) || (last.is_some() && fetch(&format!("refs/heads/{branch}"))?)),
+    );
+    let brought = brought?;
     let arrived = if brought { workshop.pass_on(&[branch.as_str()])?.pop() } else { None };
     let Some(arrived) = arrived.filter(|arrived| ask.to.is_none() || arrived.commit == wanted) else {
         return fail(match ask.to {
@@ -313,7 +383,7 @@ pub fn prepare(core: &GitLayer, ask: &Request) -> Result<Option<Plan>> {
     };
     let title = format!("Update Layer {name}");
     let new = commit(&arrived.tree, &[&base], arrived.message(&title, source.as_deref(), &branch))?;
-    let (version, news) = (version_at(repo, &origin.import)?, News { commit: arrived.commit.clone(), version: version_at(repo, &new)? });
+    let (version, news) = (version_at(repo, &origin.import)?, News { commit: arrived.commit.clone(), version: version_at(repo, &new)?, history: told });
 
     let (result, tree) = if mine == base {
         (Joined::Ready { commit: new, dropped: None }, arrived.tree.clone())

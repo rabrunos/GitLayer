@@ -43,11 +43,12 @@ When you switch to a branch with the same path, Git tells you which files gave w
 
 ## Share a layer
 
-It is a branch, so use Git:
-
 ```powershell
-git push origin layer/ai         # send it
+git layer push ai                # send it
+git layer push                   # send what is new in every layer that is already there
 ```
+
+It is a branch, so `git push origin layer/ai` does the same. Without a name, a layer that was never sent stays on your computer, and the command says so: it only leaves when you give its name.
 
 The other person runs `git fetch` and `git layer on ai`. To receive new commits later:
 
@@ -80,11 +81,15 @@ git layer update ai              # shows what changes, and asks before changing 
 ```
 
 ```text
-ai: update available, 1.0.0 -> 1.2.0
+ai: 2 new commits, the last one on 2027-01-05
   imported on 2027-01-01 from https://github.com/owner/project (layer/ai)
+  - Ask for a test with every correction
+  - Add the rules for names
 ```
 
-`update` lists the files that were added, changed and removed. Answer `d` to see the diff, and `y` to update. **Read the diff as you read the files when you imported them**: it comes from the same people.
+This is what the author wrote in each commit. When there are more than about 50, or the author wrote the history again, you see only the last ones, without a number.
+
+`update` also lists the files that were added, changed and removed. Answer `d` to see the diff, and `y` to update. **Read the diff as you read the files when you imported them**: it comes from the same people.
 
 What you did in the layer stays. Your commits are joined with the update by an ordinary merge, which needs Git 2.38 or newer, and edits that you did not commit are treated as in [Conflicts](#conflicts). When you and the author changed the same place, or your Git is older, nothing is changed and the message has the commands to join them in a folder apart.
 
@@ -98,16 +103,20 @@ Where there is nobody to answer, such as in a script, `update` only shows the ch
 | was imported from a folder of this computer. Its path is not written, because other people can receive the layer | `git layer update ai --from <folder>`, each time |
 | has another name there | `git layer update rules:ai --from <address>`, where `rules` is the name there |
 
-## Give a layer a version
+## Publish layers for other people
 
-It is optional, and for who publishes layers that other people import:
+Send them with `git layer push`. Who imported a layer sees the first line of each of your commits, so write there what changed for them. There is nothing else to fill in.
+
+For something that is not ready, use another layer, such as `ai-beta`. Who wants to try it imports that one, and `ai` stays as it is for the others.
+
+If you also want a number, give the layer a version:
 
 ```powershell
 git layer version ai 1.2.0       # makes a commit in the layer
-git push origin layer/ai
+git layer push ai
 ```
 
-The version is in a small file, `.gitlayer`, at the root of the layer. It stays in the branch and never goes to the project, so each layer can have one, and a `.gitlayer` of yours in the folder is not touched. A version is only a label: `git layer check` compares commits, and also says when there is something new with the same version.
+It is in a small file, `.gitlayer`, at the root of the layer. It stays in the branch and never goes to the project, so each layer can have one, and a `.gitlayer` of yours in the folder is not touched. A version is only a label: `git layer check` compares commits.
 
 ## Conflicts
 

@@ -4,7 +4,7 @@ A small extension with three jobs. Everything else stays in the terminal, with `
 
 - **Shows the files of layers in the explorer.** They have the `❐` mark and the usual colors of Git. Hover over one to see which layer it is. [The marks](#the-marks) are below.
 - **Turns layers on and off.** Click the layers icon in the status bar, next to the branch, or at the top of the Source Control panel. Check the ones that should be in the project and confirm.
-- **Brings the updates of imported layers.** Once a day it asks the projects where your layers [came from](https://github.com/rabrunos/GitLayer/blob/main/docs/guide.md#update-an-imported-layer) if there is something new, and tells you once for each version. **Show Changes** opens the diff, and nothing is changed until you press **Update**, in the message or at the top of the diff. What is brought is what you saw, also when the author published something else in the meantime.
+- **Brings the updates of imported layers.** Once a day it asks the projects where your layers [came from](https://github.com/rabrunos/GitLayer/blob/main/docs/guide.md#update-an-imported-layer) if there is something new, and says it once, with what the author wrote in the last commit. **Show Changes** opens the list of commits and the diff, and nothing is changed until you press **Update**, in the message or at the top of the diff. What is brought is what you saw, also when the author published something else in the meantime.
 
 To check at any time, run **GitLayer: Check for Layer Updates** in the command palette. To stop the daily check, turn off `gitlayer.checkForUpdates` in the settings.
 

@@ -13,7 +13,8 @@ const { paint, nearest } = require('./colors');
  * @typedef {{ layers: Set<string>, changed: Set<string>, statuses: Set<string> }} Folder
  * @typedef {{ uri: vscode.Uri, status: number }} GitChange
  * @typedef {{ HEAD?: { commit?: string }, indexChanges: GitChange[], workingTreeChanges: GitChange[], mergeChanges: GitChange[], untrackedChanges?: GitChange[], onDidChange: vscode.Event<void> }} GitState
- * @typedef {{ name: string, version: string | null, update: { commit: string, version: string | null } | null, error: string | null }} Checked
+ * @typedef {{ commit: string, version: string | null, commits?: { title: string }[], whole?: boolean }} News
+ * @typedef {{ name: string, version: string | null, update: News | null, error: string | null }} Checked
  * @typedef {{ version: string | null, update: { commit: string, version: string | null, files: Change[], yours: string[], joins: boolean, conflicts: string[], diff: string } | null }} Plan
  * @typedef {{ repository: Repository, name: string, commit: string, text: string }} Shown
  */
@@ -63,8 +64,12 @@ const published = refs => {
 };
 
 const day = 24 * 60 * 60 * 1000;
-/** @param {string | null} old @param {string | null} next */
-const versions = (old, next) => old === next ? old ? `new commits, still version ${old}` : 'new commits' : `${old ?? 'no version'} → ${next ?? 'no version'}`;
+/** What is new in a layer. An older `git layer` does not tell the commits. @param {string | null} old @param {News} news */
+const novelty = (old, { version, commits = [], whole }) =>
+  (!whole || !commits.length ? 'new commits' : commits.length === 1 ? '1 new commit' : `${commits.length} new commits`)
+  + (old === version ? '' : ` (${old ?? 'no version'} → ${version ?? 'no version'})`);
+/** What the author wrote in each commit, the last one first. In a message of VS Code, `[text](address)` is a link, and this is the text of another person. @param {News} news */
+const titles = ({ commits = [] }) => commits.map(({ title }) => title.replace(/\p{C}/gu, '').replaceAll('[', '(').replaceAll(']', ')').slice(0, 100) || '(no message)');
 /** @param {unknown} error */
 const reason = error => {
   const text = error instanceof Error ? error.message : String(error);
@@ -372,8 +377,8 @@ async function activate(context) {
     await repository.refresh();
   };
 
-  /** Shows what an update changes. Nothing is changed until the user presses Update. @param {Repository} repository @param {string} name */
-  const review = async (repository, name) => {
+  /** Shows what an update changes. Nothing is changed until the user presses Update. @param {Repository} repository @param {string} name @param {News} news */
+  const review = async (repository, name, news) => {
     /** @type {Plan} */
     let plan;
     try {
@@ -382,14 +387,18 @@ async function activate(context) {
     } catch (error) { vscode.window.showErrorMessage(`GitLayer: ${reason(error)}`); return; }
     if (!plan.update) { vscode.window.showInformationMessage(`GitLayer: layer ${name} has nothing new.`); return; }
     const { commit, version, files, yours, joins, conflicts, diff } = plan.update;
-    const change = versions(plan.version, version);
+    // The author can have published something else since the check.
+    const told = news.commit === commit ? news : { commit, version };
+    const change = novelty(plan.version, told);
     if (!joins) {
       const why = conflicts.length ? `you and the author changed the same place of ${conflicts.join(', ')}` : 'you also committed changes to it';
       vscode.window.showWarningMessage(`GitLayer: layer ${name} has an update (${change}), but ${why}. For the steps to join both, run this in a terminal: git layer update ${name}`);
     }
     // The commit tells two updates of the same layer apart.
     const uri = vscode.Uri.from({ scheme: 'gitlayer', path: `/${name}.diff`, query: new URLSearchParams({ root: repository.root, commit }).toString() });
-    shown.set(uri.toString(), { repository, name, commit, text: diff });
+    const wrote = titles(told).map(title => `  ${title}\n`).join('');
+    const text = wrote && `${told.whole ? change : 'The last commits'} in layer ${name}:\n\n${wrote}\n`;
+    shown.set(uri.toString(), { repository, name, commit, text: text + diff });
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: false });
     if (!joins) return;
     const stays = yours.length ? ' What you committed to the layer stays.' : '';
@@ -430,14 +439,16 @@ async function activate(context) {
       if (asked && !failed.length) vscode.window.showInformationMessage(layers.length ? 'GitLayer: no updates for the imported layers.' : 'GitLayer: this repository has no imported layers.');
       return;
     }
-    const change = versions(first.version, first.update?.version ?? null);
-    const message = found.length === 1 ? `Layer ${first.name} has an update: ${change}.` : `These layers have updates: ${found.map(layer => layer.name).join(', ')}.`;
+    const [last] = first.update ? titles(first.update) : [];
+    const message = found.length === 1
+      ? `Layer ${first.name} has ${first.update ? novelty(first.version, first.update) : ''}.${last ? ` The last one: ${last}` : ''}`
+      : `These layers have updates: ${found.map(layer => layer.name).join(', ')}.`;
     if (!await vscode.window.showInformationMessage(message, 'Show Changes')) return;
-    const picked = found.length === 1 ? first.name : (await vscode.window.showQuickPick(
-      found.map(layer => ({ label: layer.name, description: versions(layer.version, layer.update?.version ?? null) })),
+    const picked = found.length === 1 ? first : (await vscode.window.showQuickPick(
+      found.map(layer => ({ label: layer.name, description: layer.update ? novelty(layer.version, layer.update) : '', detail: layer.update ? titles(layer.update)[0] : '', layer })),
       { title: 'Layers with updates', placeHolder: 'Choose one to see its changes' },
-    ))?.label;
-    if (picked) await review(repository, picked);
+    ))?.layer;
+    if (picked?.update) await review(repository, picked.name, picked.update);
   };
   /** @param {Repository} repository */
   const daily = async repository => {

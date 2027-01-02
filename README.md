@@ -76,8 +76,9 @@ With [Rust](https://rust-lang.org) 1.89 or newer, you can also build it yourself
 | `git layer status` | Shows the layers, their pending changes, and what to do when something needs attention. |
 | `git layer add <name> [paths]` | Stages changes and new files in the layer. |
 | `git layer commit <name> -m "..."` | Commits to the layer. Without a name, goes through every layer with staged files. |
+| `git layer push <name>...` | Sends the layer's commits, as `git push origin layer/<name>` does. Without a name, sends what is new in every layer that is already there. |
 | `git layer import <address> <name>...` | Brings the files of layers from another repository. With `--all`, every layer it has. |
-| `git layer check` | Says which imported layers have something new where they came from. |
+| `git layer check` | Says which imported layers have something new where they came from, and what the author wrote about it. |
 | `git layer update <name>` | Shows what changes in an imported layer and, after you confirm, brings it. |
 | `git layer version <name> [1.0.0]` | Shows the version of a layer, or gives it one. |
 | `git layer diff`, `restore`, `log` `<name>` | Git's own commands, applied to the layer. |

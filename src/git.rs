@@ -158,6 +158,14 @@ impl Repo {
         with_terminal(git, command, args)
     }
 
+    /// `git push`: passwords, hooks and messages work as usual.
+    pub fn push(&self, args: &[String]) -> Result<i32> {
+        let mut git = self.command(&self.cwd, None);
+        // When somebody sent commits first, the advice of Git is `git pull`, which would put the layer into the selected branch.
+        git.args(["-c", "advice.pushUpdateRejected=false"]);
+        with_terminal(git, "push", args)
+    }
+
     /// Shows a text with the pager of the user, as Git shows its own answers.
     pub fn page(&self, text: &str) -> Result<()> {
         // Git has the pager only for its own commands, and this one shows what it was given.

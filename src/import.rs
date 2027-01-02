@@ -101,7 +101,7 @@ pub fn import(core: &GitLayer, address: &str, there: &BTreeMap<String, String>, 
     workshop.open(there.values().next().map_or("", String::as_str))?;
     // By number, because names that differ only in capitals would be the same file on Windows.
     let branches: String = wanted.iter().enumerate().map(|(at, (from, _))| format!("+refs/heads/layer/{from}:refs/heads/{at}\n")).collect();
-    if !workshop.there(&[], &[&FETCH[..], &["--stdin", "--", address]].concat()).talking().input(branches).attempt()?.ok() {
+    if !workshop.there(&[], &[&FETCH[..], &[LAST, "--stdin", "--", address]].concat()).talking().input(branches).attempt()?.ok() {
         return fail("Git could not bring the files. Nothing was changed.");
     }
     let names: Vec<&str> = wanted.iter().map(|(from, _)| from.as_str()).collect();
@@ -127,8 +127,10 @@ pub const BRANCH: &str = "GitLayer-Branch";
 pub const COMMIT: &str = "GitLayer-Commit";
 pub const TREE: &str = "GitLayer-Tree";
 
-/// What every `git fetch` of a layer has in common. Of the history, only the last commit comes.
-pub const FETCH: [&str; 6] = ["fetch", "--quiet", "--depth=1", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
+/// What every `git fetch` of a layer has in common.
+pub const FETCH: [&str; 5] = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
+/// To bring files: of the history, only the last commit comes.
+pub const LAST: &str = "--depth=1";
 
 /// The files of a layer of another repository, which are already in this one.
 pub struct Arrived {

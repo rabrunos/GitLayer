@@ -5,13 +5,15 @@ mod files;
 mod git;
 mod import;
 mod json;
+mod push;
 mod update;
 
 use std::io::{self, BufRead, IsTerminal, Write};
 
 use engine::{Conflict, FileChange, GitLayer, LayerStatus, SwitchReport, edits_of, layer_name, list, literal_list};
 use json::Json;
-use update::{Checked, Joined, Plan, Request};
+use push::Place;
+use update::{Checked, History, Joined, News, Plan, Request};
 
 /// A message for the user: what happened and how to continue.
 #[derive(Debug)]
@@ -44,6 +46,8 @@ const HELP: &str = "GitLayer — use layer/<name> branches as layers on top of t
   git layer add [-f] <name> [path...]     (default: . in the current folder)
   git layer commit <name> [git commit options]
   git layer commit                        go through the layers that have staged files
+  git layer push <name>...                send the commits of these layers, as git push origin layer/<name> does
+  git layer push                          send what is new in all the layers that are already there
   git layer diff|restore|log <name> [Git options]
   git layer version <name> [<version>]    show the version of a layer, or give it a new one
   git layer version                       show the version of GitLayer
@@ -454,20 +458,42 @@ fn layer_version(core: &mut GitLayer, name: &str, new: Option<&str>) -> Result<(
     }
     let before = old.map_or_else(String::new, |old| format!(" (it was {old})"));
     say(&format!("{shown}: version {new}{before}, in a commit of its own"));
-    let remotes = core.repo.git(["remote"]).run()?;
-    let remotes = remotes.text();
-    if let Some(remote) = remotes.lines().find(|remote| *remote == "origin").or_else(|| remotes.lines().next()) {
-        say(&format!("  To publish it: git push {remote} layer/{shown}"));
+    if !core.repo.git(["remote"]).run()?.line().is_empty() {
+        say(&format!("  To publish it: git layer push {shown}"));
     }
     Ok(())
 }
 
-/// The change of version, or the best that can be said without one.
-fn versions(old: Option<&str>, new: Option<&str>) -> String {
-    match (old, new) {
-        (None, None) => "new commits".to_owned(),
-        (Some(old), Some(new)) if old == new => format!("new commits, still version {old}"),
-        (old, new) => format!("{} -> {}", old.unwrap_or("no version"), new.unwrap_or("no version")),
+/// What is new in a layer, in one line. The version is a label that the author may not use.
+fn novelty(old: Option<&str>, news: &News) -> String {
+    let History { commits, whole } = &news.history;
+    let what = match commits.as_slice() {
+        [] => "new commits".to_owned(),
+        [only] if *whole => format!("1 new commit, on {}", day(&only.date)),
+        [last, ..] => format!("{}new commits, the last one on {}", if *whole { format!("{} ", commits.len()) } else { String::new() }, day(&last.date)),
+    };
+    let version = match (old, news.version.as_deref()) {
+        (old, new) if old == new => String::new(),
+        (Some(old), Some(new)) => format!(", version {old} -> {new}"),
+        (None, Some(new)) => format!(", now with version {new}"),
+        (_, None) => ", now without a version".to_owned(),
+    };
+    format!("{what}{version}")
+}
+
+/// What the author wrote in the last commits.
+fn print_history(History { commits, whole }: &History, most: usize) {
+    const LONGEST: usize = 100;
+    if !whole && !commits.is_empty() {
+        say("  The last ones there:");
+    }
+    for commit in commits.iter().take(most) {
+        let title = plain(&commit.title).replace('\n', " ");
+        let short: String = title.chars().take(LONGEST).collect();
+        say(&format!("  - {}{}", if title.is_empty() { "(no message)" } else { &short }, if short.len() < title.len() { "..." } else { "" }));
+    }
+    if *whole && commits.len() > most {
+        say(&format!("  and {} more", commits.len() - most));
     }
 }
 
@@ -485,10 +511,7 @@ fn print_check(layers: &[Checked]) {
         let own = version.as_ref().map_or_else(String::new, |version| format!(", version {version}"));
         let (state, next) = match (error, news) {
             (Some(error), _) => (format!("could not be checked. {error}"), None),
-            (None, Some(news)) => {
-                let change = versions(version.as_deref(), news.version.as_deref());
-                (if change.contains("->") { format!("update available, {change}") } else { change }, None)
-            }
+            (None, Some(news)) => (novelty(version.as_deref(), news), None),
             (None, None) if origin.address.is_some() => (format!("up to date{own}"), None),
             (None, None) if origin.commit.is_some() => (
                 format!("imported from a folder of this computer{own}"),
@@ -500,6 +523,9 @@ fn print_check(layers: &[Checked]) {
         let from = origin.address.as_ref().map_or_else(String::new, |address| format!(" from {address}"));
         let branch = origin.branch.as_ref().map_or_else(String::new, |branch| format!(" ({branch})"));
         say(&format!("  imported on {}{from}{branch}", day(&origin.date)));
+        if let Some(news) = news {
+            print_history(&news.history, 5);
+        }
         if let Some(next) = next {
             say(&format!("  {next}"));
         }
@@ -522,7 +548,14 @@ fn check_json(layers: &[Checked]) -> String {
             ("branch", text_or_null(origin.branch.as_ref())),
             ("commit", text_or_null(origin.commit.as_ref())),
         ];
-        let news = news.as_ref().map(|news| Json::Object(vec![("commit", news.commit.as_str().into()), ("version", text_or_null(news.version.as_ref()))]));
+        let news = news.as_ref().map(|News { commit, version, history }| {
+            let commits = Json::list(&history.commits, |item| {
+                Json::Object(vec![("commit", item.commit.as_str().into()), ("date", item.date.as_str().into()), ("title", item.title.as_str().into())])
+            });
+            // `whole`: these are all the new ones. If not, they are only the last ones there.
+            let version = text_or_null(version.as_ref());
+            Json::Object(vec![("commit", commit.as_str().into()), ("version", version), ("commits", commits), ("whole", history.whole.into())])
+        });
         Json::Object(vec![
             ("name", name.as_str().into()),
             ("version", text_or_null(version.as_ref())),
@@ -559,7 +592,8 @@ fn plan_json(name: &str, plan: Option<&Plan>, diff: &str) -> String {
 }
 
 fn print_plan(name: &str, plan: &Plan) {
-    say(&format!("{name}: {} (commit {})", versions(plan.version.as_deref(), plan.news.version.as_deref()), &plan.news.commit[..7]));
+    say(&format!("{name}: {} (commit {})", novelty(plan.version.as_deref(), &plan.news), &plan.news.commit[..7]));
+    print_history(&plan.news.history, 20);
     const MOST: usize = 50;
     for file in plan.files.iter().take(MOST) {
         let what = match file.status {
@@ -606,6 +640,19 @@ fn print_diff(core: &GitLayer, diff: &str) -> Result<()> {
     core.repo.page(&plain(diff).lines().map(paint).collect::<String>())
 }
 
+/// A folder that does not exist yet, next to the project, as the user can type it.
+fn folder_apart(core: &GitLayer, name: &str) -> Result<String> {
+    let parent = core.repo.root.rsplit_once('/').map_or("", |(parent, _)| parent);
+    let mut folder = format!("{parent}/{}-update", name.replace('/', "-"));
+    let mut other = 2;
+    while files::exists(&folder)? {
+        folder = format!("{parent}/{}-update-{other}", name.replace('/', "-"));
+        other += 1;
+    }
+    let folder = files::relative(&core.repo.cwd, &folder);
+    Ok(if folder.contains(|letter: char| !(letter.is_alphanumeric() || "/._-:".contains(letter))) { engine::quote(&folder) } else { folder })
+}
+
 /// How to join by hand what Git cannot join.
 fn explain_by_hand(core: &GitLayer, name: &str, missing: &update::ByHand) -> Result<String> {
     let why = if missing.files.is_empty() {
@@ -624,15 +671,7 @@ fn explain_by_hand(core: &GitLayer, name: &str, missing: &update::ByHand) -> Res
             engine::preview(&pending)
         ));
     }
-    let parent = core.repo.root.rsplit_once('/').map_or("", |(parent, _)| parent);
-    let mut folder = format!("{parent}/{}-update", name.replace('/', "-"));
-    let mut other = 2;
-    while files::exists(&folder)? {
-        folder = format!("{parent}/{}-update-{other}", name.replace('/', "-"));
-        other += 1;
-    }
-    let folder = files::relative(&core.repo.cwd, &folder);
-    let folder = if folder.contains(|letter: char| !(letter.is_alphanumeric() || "/._-:".contains(letter))) { engine::quote(&folder) } else { folder };
+    let folder = folder_apart(core, name)?;
     let mut lines = vec![why, "To join them by hand, in a folder apart:".to_owned(), format!("  git worktree add {folder} layer/{name}")];
     if let [keep, _] = missing.commits.as_slice() {
         lines.push(format!("  git -C {folder} merge --ff-only {keep}"));
@@ -679,7 +718,8 @@ fn update_layer(cwd: &str, args: &[String]) -> Result<i32> {
     if !diff {
         core.refuse_unmovable(name)?;
     }
-    let plan = update::prepare(&core, &Request { name, there, from: from.as_deref(), to: to.as_deref(), person: person && !json })?;
+    let plan =
+        update::prepare(&core, &Request { name, there, from: from.as_deref(), to: to.as_deref(), person: person && !json, told: !diff && to.is_none() })?;
     if json {
         let text = plan.as_ref().map_or(Ok(String::new()), |plan| plan.diff(&core.repo))?;
         say(&plan_json(name, plan.as_ref(), &text));
@@ -747,6 +787,81 @@ fn update_layer(cwd: &str, args: &[String]) -> Result<i32> {
     Ok(0)
 }
 
+/// How to bring the commits that a remote has, when there is nothing to send.
+fn explain_behind(core: &GitLayer, Place { name, remote }: &Place) -> String {
+    let why = format!("{name}: nothing to send, and {remote} has commits of this layer that are not here. To bring them:");
+    if let Some(folder) = core.selected_in(name) {
+        return format!("{why}\n  git -C {} pull --ff-only {remote} layer/{name}", engine::quote(folder));
+    }
+    let on = if core.is_on(name) { format!("\n  git layer on {name}") } else { String::new() };
+    format!("{why}\n  git fetch {remote} layer/{name}:layer/{name}{on}")
+}
+
+/// How to send a layer when the remote and this computer have different commits.
+fn explain_apart(core: &GitLayer, Place { name, remote }: &Place) -> Result<String> {
+    let why = format!("{name}: not sent, because {remote} has commits of this layer that are not here.");
+    if let Some(folder) = core.selected_in(name) {
+        return Ok(format!("{why}\n  To join both: git -C {} pull --no-rebase {remote} layer/{name}\n  git layer push {name}", engine::quote(folder)));
+    }
+    let pending = core.pending(name)?;
+    if !pending.is_empty() {
+        return Ok(format!(
+            "{why} It also has changes that are not committed: {}. Commit them first, with git layer add {name} and git layer commit {name}, and run git layer push {name} again.",
+            engine::preview(&pending)
+        ));
+    }
+    let folder = folder_apart(core, name)?;
+    let mut lines = vec![
+        why,
+        "  To join both, in a folder apart. If Git marks a conflict, solve it there and commit, before the next command:".to_owned(),
+        format!("  git worktree add {folder} layer/{name}"),
+        format!("  git -C {folder} pull --no-rebase {remote} layer/{name}"),
+        format!("  git worktree remove {folder}"),
+    ];
+    if core.is_on(name) {
+        lines.push(format!("  git layer on {name}"));
+    }
+    lines.push(format!("  git layer push {name}"));
+    Ok(lines.join("\n"))
+}
+
+fn push_layers(cwd: &str, names: &[String]) -> Result<i32> {
+    if let Some(option) = names.iter().find(|name| name.starts_with('-')) {
+        return fail(format!(
+            "git layer push takes only the names of layers: {option}\nFor an option of Git, use its own command: git push {option} origin layer/<name>"
+        ));
+    }
+    // The files of the project and of the layers stay as they are.
+    let core = GitLayer::open(cwd, true)?;
+    if core.layers().is_empty() {
+        say("No layers.");
+        return Ok(0);
+    }
+    let report = push::push(&core, names)?;
+    if report.sent == 0 {
+        say("Nothing new to send.");
+    }
+    for Place { name, remote } in &report.only_here {
+        say(&format!("{name}: only on this computer. To send it to {remote}: git layer push {name}"));
+    }
+    for place in &report.behind {
+        say(&explain_behind(&core, place));
+    }
+    for place in &report.apart {
+        warn(&explain_apart(&core, place)?);
+    }
+    for name in report.known.iter().filter(|name| !report.apart.iter().any(|place| place.name == **name)) {
+        let pending = core.pending(name)?;
+        if !pending.is_empty() {
+            say(&format!(
+                "{name}: these changes are not committed, so they were not sent: {}\n  To commit them: git layer add {name}, and then git layer commit {name}",
+                engine::preview(&pending)
+            ));
+        }
+    }
+    Ok(report.code)
+}
+
 fn run() -> Result<i32> {
     let mut args = Vec::new();
     for arg in std::env::args_os().skip(1) {
@@ -805,6 +920,7 @@ fn run() -> Result<i32> {
             return Ok(0);
         }
         "update" => return update_layer(&cwd, &rest),
+        "push" => return push_layers(&cwd, &rest),
         "create" | "import" | "version" | "on" | "off" | "add" | "commit" | "diff" | "restore" | "log" | "after-switch" => {}
         _ => return fail(format!("Unknown command: {command}\n{HELP}")),
     }

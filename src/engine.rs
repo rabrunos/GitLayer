@@ -1808,7 +1808,7 @@ impl GitLayer {
     }
 
     /// The folder where the branch of this layer is selected, as any other branch.
-    fn selected_in(&self, name: &str) -> Option<&String> {
+    pub fn selected_in(&self, name: &str) -> Option<&String> {
         if self.branch == format!("layer/{name}") { Some(&self.repo.root) } else { self.selected_at(name) }
     }
 

@@ -55,8 +55,9 @@ The hook exists only while a layer is on. It uses the hooks that Git reads from 
 | `off` | `sparse-checkout reapply` with a pattern that includes nothing: Git checks each file before removing it. |
 | `add` | `diff-files` and `ls-files` choose the paths, and one `git add` receives them all. |
 | `import` | `fetch --depth=1` into a temporary repository inside `.git`, `fast-export` and `fast-import` to bring the files, and `commit-tree`. This way it also works between repositories with different object formats (SHA-1 and SHA-256), where `git fetch` refuses. It is deleted at the end, and GitLayer first checks that every file arrived. |
-| `check` | `ls-remote` for each address, all at the same time, without asking for a password and with a limit of 20 seconds. When a commit is new, a `fetch` of it, to read its version. |
-| `update` | The same as `import`, then `merge-tree --write-tree` and `commit-tree`. Only after you confirm, `update-ref` moves the branch, and the layer follows as in any `on`. |
+| `check` | `ls-remote` for each address, all at the same time, without asking for a password and with a limit of 20 seconds. When a commit is new, a `fetch --depth=50` without the files, and a `log` of what came after the import. |
+| `push` | `git push`, with the terminal handed to it. Without a name, first `ls-remote`, to know which layers are already there. When the remote has commits that are not here, `push --dry-run` tells for which layers. |
+| `update` | The same as `import`, and the `log` of `check`, then `merge-tree --write-tree` and `commit-tree`. Only after you confirm, `update-ref` moves the branch, and the layer follows as in any `on`. |
 | `version` | `git config --file` writes the version, and `mktree` and `commit-tree` make the commit. |
 | `commit`, `diff`, `restore`, `log` | The same Git commands, with the terminal handed to them. |
 | Update with pending edits | `stash push`, `checkout`, `stash apply` and `stash drop`. |
