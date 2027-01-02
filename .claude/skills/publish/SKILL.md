@@ -23,7 +23,7 @@ Tell the owner what will go up and to where. Then push each branch that changed,
 
 ```powershell
 git push origin main
-git push origin layer/ai layer/tests layer/benchmarks
+git layer push ai tests benchmarks
 ```
 
 Never force. If GitHub refuses, somebody else pushed: fetch, look, and talk to the owner.

@@ -25,5 +25,6 @@ paths:
 | `updates.test.ts` | Updating under pending edits, conflicts, missing files |
 | `switching.test.ts` | The hook after a branch switch |
 | `worktrees.test.ts` | One layer in several worktrees |
+| `push.test.ts` | Sending layers, and what stays on the computer |
 | `linux.test.ts` | Links, programs and names that Windows does not have |
 | `integrations.test.ts` | The colors, which the browser script and the VS Code extension must share |

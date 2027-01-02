@@ -26,12 +26,14 @@ Read `docs/how-it-works.md` before a change here. These are promises to the user
 
 ## Imported layers
 
-- Only `import`, `check` and `update` use the network. `status` never does.
+- Only `import`, `check`, `update` and `push` use the network. `status` never does.
+- `push` is `git push` with a shorter name: never by force, and without changing the configuration. A layer that the remote does not have is only sent when the user gives its name, because it can be private.
+- What says that there is something new is the commit, and what tells it is the message of each commit. A version is an optional label: no command asks for one.
 - Nothing is updated without the user confirming it, or asking for an exact commit with `--to`. What is applied is what was shown.
 - An update prepares everything in objects and moves the branch in one step. What the user did in the layer stays: when Git cannot join both, nothing changes and the message has the commands.
 - The origin is in the commit of the import, in `GitLayer-*` trailers, without a user, a password or a path of this computer. Nothing goes to the configuration.
 - `.gitlayer` at the root of a layer is only read from the branch. In the project, a file with that name belongs to the user: no command writes, hides or deletes it.
-- File names, versions, trailers and diffs come from another person: they do not go to the terminal without `plain`, nor to a command as an option.
+- File names, versions, messages of commits, trailers and diffs come from another person: they do not go to the terminal without `plain`, nor to a command as an option.
 
 ## Code
 
